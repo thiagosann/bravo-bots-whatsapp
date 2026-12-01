@@ -1,0 +1,75 @@
+# Roadmap · Plataforma de bots de WhatsApp (Bravo)
+
+> Mantido pelo `gerente-bots`. Criado em 2026-12-01. Detalhes técnicos em `arquitetura.md`, `dados.md`, `integracoes.md`; riscos em `seguranca.md`; custos em `custos.md`; testes em `testes/`.
+> Regra de ouro: **roteiro fixo antes de IA; um motor, vários clientes por configuração; nada para cliente real sem o OK do Thiago.**
+
+## Visão geral
+
+| Versão | Nome | Para quem | Depende de decisão do Thiago |
+|---|---|---|---|
+| v0 | Bot de teste | Número de teste da Meta, celulares cadastrados | Ligar Upstash, criar app na Meta, colar variáveis |
+| v1 | Produção da distribuidora | Clientes reais da distribuidora | Número, plano da Vercel, banco, custos Meta, OK final |
+| v2 | Motor multi-cliente | 2º cliente em diante | Modelo comercial, banco definitivo por cliente |
+| v3 | IA opcional | Clientes que pedirem texto livre | Custo de IA por cliente |
+| v4 | Escritório Caio Medeiros | Atendimento do escritório (hoje SabioADV) | **Decisão do Caio** + frente Plataforma |
+
+---
+
+## v0 · Bot de teste (agora)
+**Estado:** código publicado em `https://bot-distribuidora-teste.vercel.app`; falta o Thiago ligar o Upstash e configurar o app da Meta.
+
+Entregas:
+- [x] Roteiro fixo (produto → quantidade → mais itens → endereço/localização → referência → pagamento → troco → nome → confirmar).
+- [x] Aviso do pedido no WhatsApp da distribuidora + painel com senha.
+- [x] Teste automático de conversa (`bots/distribuidora/teste-conversa.mjs`).
+- [ ] Upstash ligado no projeto da Vercel (Thiago).
+- [ ] App da Meta, número de teste, variáveis e webhook (Thiago).
+- [ ] Roteiro manual `docs/testes/distribuidora.md` executado no celular, com OK/FALHOU por caso (QA).
+
+**Pronto quando:** pedido completo feito do celular cadastrado chega no WhatsApp da distribuidora e no painel; todos os casos "só no celular" do roteiro de QA passam.
+
+## v1 · Produção da distribuidora
+Entregas (propostas; nada é feito sem aprovação):
+1. **Endurecimento** (dev + segurança, ver `seguranca.md`): `APP_SECRET` obrigatório; painel com login melhor que senha única em Basic auth; logs sem dado pessoal; versão da Graph API em variável e atualizada; dia em fuso de Fortaleza confiável.
+2. **Número próprio** da distribuidora (ou novo chip) registrado na Cloud API, nome de exibição aprovado, empresa verificada se necessário, **token permanente** (usuário do sistema).
+3. **Modelo de mensagem aprovado** para avisar a distribuidora (e o cliente) fora da janela de 24 h.
+4. **Catálogo real**, horário de funcionamento, área/taxa de entrega e mensagem fora do horário.
+5. **Aviso de privacidade** no início da conversa e procedimento de apagamento (LGPD).
+6. **Plano da Vercel compatível com uso comercial** e banco definido (ver decisões abaixo).
+7. **Observabilidade mínima:** contagem de pedidos, erros de envio, alerta quando o envio falhar.
+
+**Pronto quando:** checklist "antes de cliente real" de `seguranca.md` todo marcado; roteiro de QA 100% OK no número de produção com celulares da equipe; custos mensais aprovados pelo Thiago; **OK explícito do Thiago** para abrir aos clientes; uma semana de operação assistida sem pedido perdido.
+
+## v2 · Motor multi-cliente
+Entregas:
+- Separar `motor/` (roteiro genérico, envio, webhook, painel) de `clientes/<slug>/` (catálogo, textos, horários, pagamentos, destino dos pedidos, atendentes).
+- Roteamento pelo `phone_number_id` recebido no webhook → configuração do cliente.
+- Dados separados por cliente (namespace/projeto por cliente — regra 3 do CLAUDE.md).
+- Painel por cliente; atendimento humano pela tela (caixa de entrada) dentro da janela de 24 h.
+- Teste automático por cliente rodando a cada mudança.
+
+**Pronto quando:** distribuidora migrada para o motor sem mudança visível para os clientes dela; 2º cliente configurado só com arquivo de configuração (sem mexer no motor); teste de isolamento prova que um cliente não vê dado do outro.
+
+## v3 · IA opcional
+Entregas:
+- Camada de IA (Claude API) só para **entender texto livre** ("manda 2 gás na rua tal") e converter no formato do roteiro; o roteiro continua decidindo e confirmando.
+- Liga/desliga por cliente; limite de gasto por cliente; queda para o roteiro se a IA falhar.
+- Conjunto de frases reais anonimizadas para medir acerto antes de ligar.
+
+**Pronto quando:** acerto medido acima da meta combinada [A DEFINIR] no conjunto de teste; custo por pedido conhecido e aprovado; nenhum pedido confirmado sem o resumo de confirmação.
+
+## v4 · Escritório Caio Medeiros
+- Só começa com **decisão do Caio** e alinhamento com a frente Plataforma; repositório e banco separados do `thiagosann/CaioMedeirosAdvocacia` e do `caiomedeiros-plataforma-dev`.
+- Requisitos específicos: Provimento 205/2021 da OAB (publicidade), sigilo profissional, nada de dado sensível pelo bot, encaminhamento a humano cedo; integração ou substituição do SabioADV a decidir.
+
+**Pronto quando:** [A DEFINIR com o Caio].
+
+---
+
+## Decisões em aberto (do Thiago)
+| # | Decisão | Opções | Recomendação da equipe | Quando |
+|---|---|---|---|---|
+| 1 | Banco definitivo | Continuar só Upstash Redis × Redis (sessão) + Postgres (pedidos) | ver `dados.md` | antes da v1 |
+| 2 | Plano da Vercel | Hobby × Pro | ver `custos.md` (uso comercial) | antes da v1 |
+| 3 | Número de produção | Número atual da distribuidora × chip novo | ver `integracoes.md` | antes da v1 |
+| 4 | Custos Meta / IA | aprovar teto mensal | ver `custos.md` | antes da v1 / v3 |
