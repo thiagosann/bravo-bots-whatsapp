@@ -2,6 +2,8 @@
 // a nova sessão, as respostas e, quando confirmado, o pedido pronto. Nada aqui conhece um cliente específico.
 import crypto from "node:crypto";
 import { TEXTOS_PADRAO, preencher } from "./textos.js";
+import { situacao, aceitaAgendado } from "./horario.js";
+import { relogio } from "./tempo.js";
 
 export const brl = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
@@ -14,10 +16,10 @@ export function novaSessao() { return { etapa: "inicio", itens: [], atualizado: 
 // A lista da Meta aceita no máximo 10 linhas no total: até 9 produtos + "Falar com atendente" (sempre visível,
 // em seção própria). Produtos além do 9º só são achados digitando o nome.
 export const MAX_PRODUTOS_LISTA = 9;
-export function menuProdutos(cfg, saud) {
+export function menuProdutos(cfg, saud, aviso = "") {
   return {
     tipo: "lista", botao: "Ver produtos",
-    texto: `${saud ? T(cfg, "saudacao") + "\n" : ""}${T(cfg, "perguntaProduto")}`,
+    texto: `${saud ? T(cfg, "saudacao") + "\n" : ""}${aviso ? aviso + "\n\n" : ""}${T(cfg, "perguntaProduto")}`,
     secoes: [
       { titulo: "Produtos", itens: cfg.produtos.slice(0, MAX_PRODUTOS_LISTA).map(p => ({ id: "prod:" + p.id, titulo: p.nome.slice(0, 24), desc: brl(p.preco) })) },
       { titulo: "Atendimento", itens: [{ id: "atend", titulo: "Falar com atendente", desc: "Uma pessoa responde você" }] },
@@ -54,7 +56,7 @@ const perguntaConfirmar = (s, cfg) => ({ tipo: "botoes", texto: resumo(s, cfg), 
 // Texto que vai para a equipe do cliente (WhatsApp)
 export function textoEquipe(p, cfg) {
   return [
-    `🛵 *NOVO PEDIDO #${p.n}*`, linhasItens(p, cfg), `*Total: ${brl(p.total)}*`, "",
+    `🛵 *NOVO PEDIDO #${p.n}*`, p.agendado ? `⏰ *AGENDADO*: entregar a partir das ${p.agendado}` : "", linhasItens(p, cfg), `*Total: ${brl(p.total)}*`, "",
     `👤 ${p.nomeCliente} · wa.me/${p.telefone}`,
     `📍 ${p.endereco || "(localização)"}${p.referencia ? ` · Ref.: ${p.referencia}` : ""}`,
     p.mapa ? `🗺️ ${p.mapa}` : "",
@@ -63,6 +65,8 @@ export function textoEquipe(p, cfg) {
 }
 
 export const NAO_ENTENDI = TEXTOS_PADRAO.naoEntendi;
+const varsHorario = (h) => ({ quando: h.quando, hora: h.hora, sufixo: h.quando && h.quando !== "hoje" ? ` (${h.quando})` : "" });
+export const textoAgendado = (h) => `${h.hora}${varsHorario(h).sufixo}`;
 
 // Pergunta atual de cada etapa (para repetir quando a mensagem não é entendida)
 function perguntaDaEtapa(s, e, cfg) {
@@ -92,6 +96,14 @@ export function passo(s, e, cfg) {
   const t = norm(e.texto), esc = e.escolha || "";
   const out = (sessao, respostas, extra = {}) => ({ sessao: { ...sessao, atualizado: Date.now() }, respostas, ...extra });
   const menu = (saud) => menuProdutos(cfg, saud);
+  const agora = e.agora || relogio.agora();
+  // começo de conversa (saudação + produtos). Fechado: avisa quando abre; sem pedido agendado, não abre sessão.
+  const comeco = (antes = []) => {
+    const h = situacao(cfg, agora);
+    if (h.aberto) return out({ ...novaSessao(), etapa: "produto" }, [...antes, menu(true)]);
+    if (!aceitaAgendado(cfg)) return { sessao: null, respostas: [...antes, txt(T(cfg, "fechadoSemPedido", varsHorario(h)))], fechado: true };
+    return out({ ...novaSessao(), etapa: "produto" }, [...antes, menuProdutos(cfg, true, T(cfg, "fechadoAgendado", varsHorario(h)))]);
+  };
 
   // Mensagem sem conteúdo útil: áudio, imagem, vídeo, documento, figurinha, contato, reação, emoji solto,
   // tipo não suportado. Localização só vale na etapa de endereço.
@@ -101,17 +113,17 @@ export function passo(s, e, cfg) {
     const pergunta = s && perguntaDaEtapa(s, e, cfg);
     if (pergunta) return { sessao: s, respostas: [txt(NAO_ENTENDI), pergunta] }; // sessão não muda
     if (e.tipo === "reaction") return { sessao: s, respostas: [] };       // 👍 depois do pedido: ignora
-    return out({ ...novaSessao(), etapa: "produto" }, [txt(NAO_ENTENDI), menu(true)]);
+    return comeco([txt(NAO_ENTENDI)]);
   }
 
   // comandos que valem em qualquer etapa
   if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
-  if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
+  if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return comeco();
   if (t === "cancelar" || esc === "cancelar") return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
 
   switch (s.etapa) {
     case "humano": return out(s, []); // o bot fica em silêncio; a equipe responde pelo celular
-    case "fim": case "inicio": return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
+    case "fim": case "inicio": return comeco();
 
     case "produto": {
       const id = esc.startsWith("prod:") ? esc.slice(5) : (cfg.produtos.find(p => t && norm(p.nome).includes(t))?.id);
@@ -162,18 +174,21 @@ export function passo(s, e, cfg) {
     case "confirmar":
       if (esc === "corrigir" || t === "corrigir") return out({ ...novaSessao(), etapa: "produto" }, [txt("Sem problema, vamos refazer. 👇"), menu(false)]);
       if (esc === "ok" || ["sim", "confirmar", "ok"].includes(t)) {
+        const h = situacao(cfg, agora);
+        if (!h.aberto && !aceitaAgendado(cfg)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "fechouNoMeio", varsHorario(h)))]);
         const pedido = { telefone: e.de, nomeCliente: s.nomeCliente, itens: s.itens, total: total(s, cfg), endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local), pagamento: s.pagamento, troco: s.troco || "" };
+        if (!h.aberto) pedido.agendado = textoAgendado(h); // fora do horário: entrega a partir da abertura
         const chave = s.chave || `${e.de}:${s.atualizado || ""}`;
         return out({ ...novaSessao(), etapa: "fim" }, [], { pedido, chave });
       }
       return out(s, [perguntaConfirmar(s, cfg)]);
     default:
-      return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
+      return comeco();
   }
 }
 
 export function confirmacaoCliente(p, cfg, pixChave = "") {
-  return txt([`✅ Pedido *#${p.n}* recebido! Previsão de entrega: ${cfg.entrega?.previsao || "em breve"}.`,
+  return txt([`✅ Pedido *#${p.n}* recebido! ${p.agendado ? `Estamos fechados agora: ele será entregue a partir das ${p.agendado}.` : `Previsão de entrega: ${cfg.entrega?.previsao || "em breve"}.`}`,
     p.pagamento === "pix" && pixChave ? `\nChave Pix: *${pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : "",
     "\nPara um novo pedido, é só mandar *oi*."].join(""));
 }
