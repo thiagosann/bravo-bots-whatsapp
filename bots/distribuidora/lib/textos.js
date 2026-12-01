@@ -15,6 +15,9 @@ export const TEXTOS_PADRAO = {
   apagarPergunta: "Quer mesmo apagar seus dados? Isso apaga a conversa em andamento e tira seu nome, telefone e endereço dos pedidos já feitos.",
   apagarFeito: "Pronto: seus dados foram apagados. Conversa apagada e {n} pedido(s) sem nome, telefone e endereço. Se mandar mensagem de novo, começamos do zero.",
   apagarDesistiu: "Certo, nada foi apagado. Para fazer um pedido, mande *oi*.",
+  // avisos ao cliente quando a equipe muda o status no painel. {n} = número do pedido
+  statusSaiu: "🛵 Seu pedido *#{n}* saiu para entrega! Logo chega aí.",
+  statusEntregue: "✅ Pedido *#{n}* entregue. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
   naoEntendi: "Não entendi essa mensagem. 🙂 Por favor, escreva ou toque nos botões.",
 };
 
