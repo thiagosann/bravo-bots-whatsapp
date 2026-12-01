@@ -22,28 +22,31 @@ Princípios que guiam as escolhas abaixo:
 
 ---
 
-## 2. O que está no ar (retrato do v0)
+## 2. O que está no ar (motor multi-cliente, v0.3 · 2026-12-01)
 
-- **Bot de teste da distribuidora** (`bots/distribuidora/`), Vercel (time Bravo Home, plano Hobby), banco **Upstash Redis** (a ligar pelo Thiago), WhatsApp **Cloud API** com número de teste da Meta.
-- Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook`, painel `https://bot-distribuidora-teste.vercel.app/painel` (senha).
+- **Motor multi-cliente** em `bots/distribuidora/` (a pasta continua sendo a unidade de deploy do projeto Vercel `bot-distribuidora-teste`, time Bravo Home, plano Hobby), banco **Upstash Redis** (a ligar pelo Thiago), WhatsApp **Cloud API** (número de teste da Meta). Primeiro cliente configurado: `distribuidora-teste`.
+- Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` (um para todos os clientes), painel `https://bot-distribuidora-teste.vercel.app/painel/<slug>` (senha do cliente; `/painel` redireciona para o cliente padrão).
 
 ### Fluxo de uma mensagem (hoje)
-Cliente → Meta → `POST /api/webhook` → lê a etapa da conversa no Redis → `lib/fluxo.js` decide a resposta → envia pela API da Meta → grava a etapa. Pedido confirmado → grava no Redis → avisa a distribuidora no WhatsApp → aparece no painel.
+Meta → `POST /api/webhook` (assinatura HMAC obrigatória) → para cada `value`: cliente = config cujo `phone_number_id` (variável cujo nome está na config) é igual a `value.metadata.phone_number_id` (desconhecido = log sem dado pessoal e silêncio) → `statuses[]` (`failed` = log com código + contador; aviso à equipe recusado = reenvio por modelo) → `messages[]` **todas, em ordem**: dedupe → sessão no Redis `t:<slug>:` → `passo(sessão, entrada, cfg)` → envio pelo número/token do cliente → grava. Pedido confirmado → trava + chave idempotente → grava (índice do dia e índice do contato) → confirma ao cliente → avisa a equipe (texto livre; se recusado, modelo `aviso_novo_pedido`).
 
 ### Peças
 | Peça | Arquivo | Papel |
 |---|---|---|
-| Webhook | `api/webhook.js` | verificação (GET), assinatura HMAC (opcional), deduplicação, orquestração; responde 200 **depois** de processar |
-| Roteiro | `lib/fluxo.js` | máquina de estados pura (testável sem a Meta) |
-| Envio/entrada | `lib/wa.js` | texto, botões (até 3), lista (até 10 linhas); traduz o payload recebido para `{de, nome, id, tipo, texto, escolha, local}` |
-| Banco | `lib/store.js` | sessões (2 h), deduplicação (24 h), pedidos (90 dias), contador; sem Redis cai para memória |
-| Catálogo | `lib/catalogo.js` | loja, produtos, preços, pagamentos (exemplo, fixo no código) |
-| Painel | `api/painel.js` | pedidos do dia, mudar status; Basic auth com `PAINEL_SENHA` |
-| Teste | `teste-conversa.mjs` | conversas simuladas (pedido completo, repetida, localização+Pix, atendente, número da distribuidora, painel) |
+| Webhook | `api/webhook.js` | verificação (GET), assinatura (obrigatória), cliente por `phone_number_id`, lote em ordem, status `failed`, aviso à equipe com modelo, apagar dados do titular |
+| Painel | `api/painel.js` | `/painel/<slug>`: Basic auth com a senha do cliente, limite de tentativas por IP (hash), CSRF, dias anterior/próximo, total do dia, status (Saiu/Entregue avisam o cliente), contador de avisos que falharam |
+| Roteiro | `lib/fluxo.js` + `lib/textos.js` | `passo(s, e, cfg)` puro; textos padrão sobrescrevíveis por cliente; voltar, Corrigir por item, sim/não, cancelar, horário, aviso de privacidade |
+| Clientes | `lib/clientes.js`, `clientes/index.js`, `clientes/<slug>/config.js` | config em JS só com dados (nomes de variáveis, nunca valores); validação; índice `phone_number_id → cliente`; contexto por cliente |
+| Horário | `lib/horario.js`, `lib/tempo.js` | aberto/fechado e próxima abertura no fuso do cliente; dia do painel no fuso do cliente |
+| Banco | `lib/store.js` | prefixo obrigatório `t:<slug>:`; sessão 2 h; ids de mensagem 7 dias; pedidos/índices pelo prazo `retencaoDias` contado da criação; contadores 90 dias; sem Redis cai para memória (só teste) |
+| Envio/entrada | `lib/wa.js` | texto, botões, lista (≤ 10 linhas), modelo; lê todas as mensagens do lote |
+| Logs | `lib/log.js` | JSON por evento, sem telefone/nome/endereço/texto |
+| Novo cliente | `scripts/novo-cliente.mjs`, `clientes/_modelo/config.js` | `npm run novo-cliente -- <slug>`; guia em `docs/clientes.md` |
+| Testes | `test/*.test.mjs` | `node:test`, conversas simuladas sem a Meta, incluindo isolamento entre dois clientes |
 
-Variáveis de ambiente usadas hoje (só nomes): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_API_VERSION` (opcional, padrão `v21.0`), `VERIFY_TOKEN`, `APP_SECRET` (opcional), `DISTRIBUIDORA_WA` (lista separada por vírgula), `PAINEL_SENHA`, `PIX_CHAVE` (opcional), `KV_REST_API_URL`/`KV_REST_API_TOKEN` ou `UPSTASH_REDIS_REST_URL`/`UPSTASH_REDIS_REST_TOKEN`.
+Variáveis (só nomes): gerais `WHATSAPP_TOKEN`, `VERIFY_TOKEN`, `APP_SECRET`, `WHATSAPP_API_VERSION` (opcional, padrão `v25.0`), `KV_REST_API_URL`/`KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`); por cliente `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (opcional), `WA_TOKEN__<SLUG>` (opcional). O cliente `distribuidora-teste` aceita também os nomes antigos `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`.
 
-O v0 é **mono-cliente**: um número, um catálogo, um destino, chaves de Redis sem prefixo.
+Diferenças em relação ao alvo das seções 3 e 4: config em `.js` (permite comentários) em vez de `cliente.json`; um Redis para todos com prefixo por cliente (sem Postgres); processamento ainda síncrono (sem `waitUntil`/fila); painel com senha única por cliente (sem login por atendente); a pasta ainda se chama `bots/distribuidora/` (não `motor/`, para não mexer no Root Directory do projeto).
 
 ---
 
@@ -185,6 +188,10 @@ Credenciais e telefones da equipe **não** entram no arquivo: o arquivo guarda o
 O motor traz **textos padrão** (os de hoje em `fluxo.js`) com marcadores (`{loja}`, `{previsao}`, `{total}`); o cliente só escreve o que quer mudar.
 
 ### 4.3 Estrutura de pastas alvo
+
+> Estrutura real hoje (dez/2026), dentro de `bots/distribuidora/`: `api/` (webhook, painel), `lib/` (clientes, fluxo, textos,
+> horario, tempo, store, wa, log), `clientes/` (`index.js`, `_modelo/config.js`, `distribuidora-teste/config.js`), `scripts/`
+> (novo-cliente), `public/` (só `robots.txt`), `test/`. O desenho abaixo continua sendo o alvo.
 
 ```
 motor/                      # o código único (um projeto Vercel aponta para cá)
