@@ -69,7 +69,10 @@ Entregas:
 ## Decisões em aberto (do Thiago)
 | # | Decisão | Opções | Recomendação da equipe | Quando |
 |---|---|---|---|---|
-| 1 | Banco definitivo | Continuar só Upstash Redis × Redis (sessão) + Postgres (pedidos) | ver `dados.md` | antes da v1 |
-| 2 | Plano da Vercel | Hobby × Pro | ver `custos.md` (uso comercial) | antes da v1 |
-| 3 | Número de produção | Número atual da distribuidora × chip novo | ver `integracoes.md` | antes da v1 |
-| 4 | Custos Meta / IA | aprovar teto mensal | ver `custos.md` | antes da v1 / v3 |
+| 0 | **GLP × política da Meta** | Perguntar por escrito à Meta/parceiro se gás de cozinha é "hazardous goods" | Perguntar antes da v1 (risco de banimento do número) — `seguranca.md` | já |
+| 1 | Banco definitivo | Só Upstash Redis × Redis (sessão/trava) + Postgres por cliente (pedidos) | Redis com prefixo por cliente já; Postgres (Neon Free, 1 projeto por cliente) na v1/v2 — `dados.md` | antes da v1 |
+| 2 | Plano da Vercel | Hobby × Pro | **Pro, US$ 20/mês** (Hobby é só uso não comercial) — `custos.md` | antes da v1 |
+| 3 | Número de produção | Número atual da distribuidora × chip novo | Chip novo dedicado (número na Cloud API sai do app; coexistência exige parceiro) — `integracoes.md` | antes da v1 |
+| 4 | Custos Meta / IA | Teto mensal | Meta ≈ R$ 0,385/pedido após 1.000 msgs grátis (≈ R$ 311/mês com 30 pedidos/dia); IA desligada na v1 — `custos.md` | antes da v1 / v3 |
+| 5 | Uma implantação para todos × uma por cliente | — | Uma para todos, dados separados; escritório separado — `arquitetura.md` | v2 |
+| 6 | Retenção e "apagar meus dados" | — | Pedido 90 dias, anônimo 2 anos, contato 12 meses sem pedido — `dados.md` (validar com advogado) | antes da v1 |
