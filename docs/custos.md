@@ -77,3 +77,8 @@ Hipótese por chamada: ~1.500 tokens de entrada (instruções fixas + catálogo 
 - Meta: https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing.md (e https://developers.facebook.com/docs/whatsapp/pricing, onde estão os links para as tabelas BRL/USD em planilha)
 - Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
 - PSPs: https://www.asaas.com/precos-e-taxas · https://sejaefi.com.br/tarifas
+
+## Reconferência (gerente-bots, 2026-12-01)
+- Página oficial https://developers.facebook.com/docs/whatsapp/pricing: mensagens de serviço (não-template dentro da janela de 24 h) voltam a ser cobradas **a partir de 01/10/2026** (eram grátis desde 01/11/2024), com **franquia de 1.000 mensagens de serviço por número por mês** (não acumula). Utility enviada em resposta ao usuário (grátis desde 01/07/2025) também passa a ser cobrada em 01/10/2026. Sem forma de pagamento na conta, a Meta entrega serviço só dentro da franquia.
+- Tabela oficial "BRL list rates" (linkada na página; título "Cost per message in BRL on the WhatsApp Business Platform, effective October 1, 2026"), linha **Brazil**: marketing **R$ 0,3217**; utility **R$ 0,035**; authentication **R$ 0,035**; service **R$ 0,035**. Confere com a tabela acima.
+- Exceção: na janela de entrada grátis (anúncio Click-to-WhatsApp, até 7 dias) a Meta não cobra nenhuma categoria.
