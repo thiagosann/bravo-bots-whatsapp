@@ -61,7 +61,7 @@ export async function GET(request) {
   const { cfg, st, slug } = ctx;
   if (!autorizado(request, ctx)) return pedeSenha(cfg);
   const u = new URL(request.url); const dia = DIA.test(u.searchParams.get("dia") || "") ? u.searchParams.get("dia") : st.hoje();
-  const lista = await st.pedidosDoDia(dia);
+  const [lista, avisosFalhos] = await Promise.all([st.pedidosDoDia(dia), st.contador("aviso_falhou", dia)]);
   const conta = (k) => lista.filter(p => p.status === k).length;
   const csrf = tokenCsrf(slug);
   const card = (p) => `<article class="p ${esc(p.status)}">
@@ -79,8 +79,9 @@ export async function GET(request) {
 main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0 0 4px}.resumo{color:#777;margin-bottom:12px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
 .p{background:#fff;border:1px solid #ddd;border-left:5px solid #e0a200;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px}.p.saiu{border-left-color:#2f6fb5}.p.entregue{border-left-color:#2e7d4f;opacity:.75}.p.cancelado{border-left-color:#999;opacity:.5}
 .p header{display:flex;gap:8px;align-items:center}.st{font-size:12px;padding:2px 8px;border-radius:99px;background:#0001}time{margin-left:auto;color:#888;font-size:13px}pre{margin:0;font:inherit;white-space:pre-wrap}.tot{font-weight:600}
-form{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;background:#151515;color:#fff;cursor:pointer}button.sec{background:#0002;color:inherit}a{color:#2f6fb5}nav a{margin-right:10px}.anon{color:#888;font-style:italic}</style></head>
+form{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;background:#151515;color:#fff;cursor:pointer}button.sec{background:#0002;color:inherit}a{color:#2f6fb5}nav a{margin-right:10px}.anon{color:#888;font-style:italic}.alerta{background:#fde8e8;color:#8a1c1c;border-radius:8px;padding:8px 12px;margin-bottom:12px}</style></head>
 <body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1><div class="resumo">${lista.length} pedido(s) · novos ${conta("novo")} · saíram ${conta("saiu")} · entregues ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
+${avisosFalhos ? `<div class="alerta">⚠️ Avisos à equipe que falharam neste dia: <b>${avisosFalhos}</b>. Confira os pedidos por aqui.</div>` : `<div class="resumo">Avisos à equipe que falharam neste dia: 0</div>`}
 <div class="g">${lista.map(card).join("") || "<p>Nenhum pedido neste dia.</p>"}</div></main></body></html>`);
 }
 

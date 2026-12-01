@@ -10,13 +10,15 @@ export const DISTRIB = "5588999990000";
 
 // Meta simulada: guarda o que seria enviado; `falhar(corpo)` permite simular erro de envio.
 export const enviados = [];
-export const meta = { falhar: null };
+export const meta = { falhar: null, codigo: 190 };
+let wamidSeq = 0;
 globalThis.fetch = async (url, opt = {}) => {
   if (String(url).startsWith("https://graph.facebook.com/")) {
     const body = JSON.parse(opt.body);
-    if (meta.falhar && meta.falhar(body)) return new Response(JSON.stringify({ error: { message: "falha simulada", code: 190 } }), { status: 401 });
-    enviados.push({ url: String(url), body });
-    return new Response(JSON.stringify({ messages: [{ id: "wamid.x" }] }), { status: 200 });
+    if (meta.falhar && meta.falhar(body)) return new Response(JSON.stringify({ error: { message: "falha simulada", code: meta.codigo } }), { status: 400 });
+    const id = "wamid.out" + (++wamidSeq);
+    enviados.push({ url: String(url), body, id });
+    return new Response(JSON.stringify({ messages: [{ id }] }), { status: 200 });
   }
   throw new Error("rede bloqueada no teste: " + url);
 };

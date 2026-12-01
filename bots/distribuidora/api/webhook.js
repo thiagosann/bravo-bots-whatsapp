@@ -4,7 +4,7 @@
 import crypto from "node:crypto";
 import { clientePorPhoneId, contexto } from "../lib/clientes.js";
 import { enviar, lerEntradas } from "../lib/wa.js";
-import { passo, textoEquipe, confirmacaoCliente } from "../lib/fluxo.js";
+import { passo, textoEquipe, confirmacaoCliente, brl } from "../lib/fluxo.js";
 import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
 import { log } from "../lib/log.js";
 
@@ -22,11 +22,44 @@ function assinaturaOk(raw, header, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-async function avisarEquipe(ctx, texto) {
+// Aviso à equipe: tenta texto livre (só funciona dentro da janela de 24 h, docs/integracoes.md §1.2).
+// Se a Meta recusar (na hora ou depois, por status `failed`), envia o modelo aprovado `cfg.modeloAviso` quando
+// for aviso de pedido. Sem modelo configurado ou se ele também falhar: log + contador "aviso_falhou" do dia.
+async function avisarEquipe(ctx, texto, ped = null) {
   for (const to of ctx.equipe()) {
-    try { await enviar(ctx, to, { tipo: "texto", texto, preview: true }); }
-    catch (err) { log("aviso_equipe_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "erro"); }
+    try {
+      const id = await enviar(ctx, to, { tipo: "texto", texto, preview: true });
+      await ctx.st.marcarEnvio(id, { tipo: "aviso", n: ped?.n ?? null });
+      continue;
+    } catch (err) { log("aviso_equipe_texto_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "aviso"); }
+    if (!(await avisarPorModelo(ctx, to, ped))) await ctx.st.somar("aviso_falhou");
   }
+}
+export const linkPainel = (ctx) => `${(ctx.cfg.painelUrl || ctx.base || "").replace(/\/$/, "")}/painel/${ctx.slug}`;
+async function avisarPorModelo(ctx, to, ped) {
+  const m = ctx.cfg.modeloAviso;
+  if (!ped || !m?.nome) { log("aviso_equipe_sem_modelo", { cliente: ctx.slug, pedido: ped?.n ?? null }, "erro"); return false; }
+  try {
+    const params = [String(ped.n), ped.nomeCliente || "cliente", brl(ped.total), linkPainel(ctx)];
+    const id = await enviar(ctx, to, { tipo: "modelo", nome: m.nome, idioma: m.idioma || "pt_BR", params });
+    await ctx.st.marcarEnvio(id, { tipo: "modelo", n: ped.n });
+    log("aviso_equipe_por_modelo", { cliente: ctx.slug, pedido: ped.n });
+    return true;
+  } catch (err) { log("aviso_equipe_modelo_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "erro"); return false; }
+}
+
+// Status de envio (value.statuses[]): registra `failed` com o código (sem telefone) e reage a aviso recusado.
+async function tratarStatus(ctx, stt) {
+  if (stt?.status !== "failed" || !stt.id) return;
+  if (!(await ctx.st.primeiraVez(`st:${stt.id}`))) return; // a Meta pode reenviar o mesmo status
+  log("envio_falhou", { cliente: ctx.slug, codigo: stt.errors?.[0]?.code ?? null }, "aviso");
+  await ctx.st.somar("envio_falhou");
+  const env = await ctx.st.lerEnvio(stt.id);
+  if (env?.tipo === "aviso") {
+    const to = String(stt.recipient_id || "").replace(/\D/g, "");
+    const ped = env.n ? await ctx.st.getPedido(env.n) : null;
+    if (!ctx.equipe().includes(to) || !(await avisarPorModelo(ctx, to, ped))) await ctx.st.somar("aviso_falhou");
+  } else if (env?.tipo === "modelo") await ctx.st.somar("aviso_falhou");
 }
 async function enviarSemQuebrar(ctx, to, m, oque) {
   try { await enviar(ctx, to, m); return true; } catch (err) { log("envio_cliente_falhou", { cliente: ctx.slug, oque, codigo: err.code ?? null }, "erro"); return false; }
@@ -59,7 +92,7 @@ async function processarMensagem(ctx, e) {
       try { ped = await st.novoPedido(r.pedido); } catch (err) { await st.liberarPedido(r.chave); throw err; } // nada gravado: pode tentar de novo
       await st.setSessao(e.de, r.sessao); // fecha a sessão ANTES de enviar: se o envio falhar, não dá para confirmar de novo
       await enviarSemQuebrar(ctx, e.de, confirmacaoCliente(ped, cfg, ctx.pixChave()), "confirmacao");
-      await avisarEquipe(ctx, textoEquipe(ped, cfg));
+      await avisarEquipe(ctx, textoEquipe(ped, cfg), ped);
     } finally { await st.destravar("conf:" + e.de); }
     for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
     return "pedido";
@@ -76,8 +109,11 @@ export async function processar(value, base = "") {
   const cfg = clientePorPhoneId(value?.metadata?.phone_number_id);
   if (!cfg) { log("cliente_desconhecido", {}, "aviso"); return "cliente desconhecido"; }
   const ctx = contexto(cfg, base);
+  for (const stt of value.statuses || []) {
+    try { await tratarStatus(ctx, stt); } catch (err) { log("erro_status", { cliente: ctx.slug, erro: String(err?.name || "erro") }, "erro"); }
+  }
   const entradas = lerEntradas(value);
-  if (!entradas.length) return "sem mensagem";
+  if (!entradas.length) return value.statuses?.length ? "status" : "sem mensagem";
   let ultimo = "ok";
   for (const e of entradas) {
     try { ultimo = await processarMensagem(ctx, e); } catch (err) { log("erro_ao_processar", { cliente: ctx.slug, erro: String(err?.code || err?.name || "erro") }, "erro"); ultimo = "erro"; }
