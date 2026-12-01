@@ -26,3 +26,10 @@
 - O quê: Thiago quer tirar do papel e monetizar rápido ("já tenho clientes esperando"); perguntou o prazo do MVP funcional.
 - Resposta: código do bot da distribuidora praticamente pronto (42 testes ok). Estimativa: bot funcionando no número de teste em 1 dia depois que o Thiago configurar; 1º cliente real em ~3 a 5 dias úteis, limitado pela Meta (registro do chip, nome de exibição, modelo de aviso em até 24 h, pagamento na conta) e pelas decisões abertas (GLP, Vercel Pro). Verificação da empresa não trava o início (o limite de 250 vale só para mensagens fora da janela). Novos clientes de outros ramos: ~1 dia cada como cópia configurada, ou o motor multi-cliente em ~3 a 5 dias.
 - Pendências: Thiago dizer quem são os clientes esperando (ramos) e fazer a configuração da Meta/Upstash.
+
+### 2026-12-01 20:57 — PEDIDO / ENTREGA PARCIAL
+- O quê: Thiago autorizou tocar tudo ("permissão para tudo que precisar") para levar ao MVP vendável; depois pediu um dashboard de conversas (como o do SabioADV) para acompanhar e atender.
+- Feito: docs/passo-a-passo-thiago.md (manual dele, fases 1 e 2); motor multi-cliente + v1 (horário, LGPD, modelo de aviso fora da janela, painel por cliente com limite de senha, ajustes de conversa, npm run novo-cliente, docs/clientes.md) — 80 testes ok, deploy dpl_KYETG4WgAdYuQjWirNi1Xiw76t3b; revisão de segurança (docs/seguranca.md: N-1 fallback em memória e N-2 dedup antes de processar são P1).
+- Em andamento: dev-bots fazendo o dashboard de conversas (/painel/<slug>/conversas: lista, conversa, assumir/responder/devolver); QA revisando o MVP.
+- Próximo: uma passada de correções juntando bugs do QA + achados de segurança.
+- Limites mantidos: sem credenciais, nada pago, nada para cliente real.
