@@ -8,7 +8,7 @@ const mem = new Map();
 export const diag = { aoComando: null, chaves: () => [...mem.keys()] }; // só para os testes
 
 async function cmd(...args) {
-  if (diag.aoComando) diag.aoComando(String(args[0]).toUpperCase(), args[1]);
+  if (diag.aoComando) diag.aoComando(String(args[0]).toUpperCase(), ...args.slice(1));
   const url = redisUrl(), token = redisToken();
   if (!url || !token) return memCmd(args);
   const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(args) });

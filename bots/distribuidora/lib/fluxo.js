@@ -84,6 +84,26 @@ function perguntaDaEtapa(s, e, cfg) {
   }
 }
 
+const RE_APAGAR = /^(eu )?(quero |gostaria de |pode |por favor )?(apagar|apague|apaga|excluir|exclua|exclui|deletar|delete|remover|remova|eliminar) (todos )?(os )?(meus )?dados( pessoais)?( por favor)?$/;
+const SIM = new Set(["sim", "s", "ss", "isso", "pode", "pode ser", "confirmo", "claro", "ok"]);
+const NAO = new Set(["nao", "n", "nn", "nao quero", "negativo"]);
+export function avisoPrivacidade(cfg) {
+  const p = cfg.privacidade || {};
+  return T(cfg, "avisoPrivacidade", { dias: cfg.retencaoDias || 90, contato: p.contato ? ` ou fale com ${p.contato}` : "", link: p.link ? ` Política: ${p.link}` : "" });
+}
+// Primeira mensagem do contato: o aviso vai no corpo da primeira lista/botões (cabe em 1024) ou numa mensagem antes.
+function comAviso(respostas, aviso) {
+  const i = respostas.findIndex(m => m.tipo === "lista" || m.tipo === "botoes");
+  if (i >= 0 && respostas[i].texto.length + aviso.length + 4 <= 1024) return respostas.map((m, j) => {
+    if (j !== i) return m;
+    const k = m.texto.indexOf("\n"); // depois da 1ª linha (saudação)
+    return { ...m, texto: k < 0 ? m.texto + "\n\n" + aviso : m.texto.slice(0, k) + "\n\n" + aviso + "\n\n" + m.texto.slice(k + 1) };
+  });
+  const t = respostas.findIndex(m => m.tipo === "texto");
+  if (t >= 0) return respostas.map((m, j) => j === t ? { ...m, texto: m.texto + "\n\n" + aviso } : m);
+  return [{ tipo: "texto", texto: aviso }, ...respostas];
+}
+
 const RE_ATENDENTE = /^(quero )?(falar com )?(o |a |um |uma )?(atendente|humano|pessoa)$/;
 
 /**
@@ -93,6 +113,11 @@ const RE_ATENDENTE = /^(quero )?(falar com )?(o |a |um |uma )?(atendente|humano|
  * @returns {sessao, respostas:[], pedido?, chave?, avisarAtendente?, encerrar?}
  */
 export function passo(s, e, cfg) {
+  const r = passoBase(s, e, cfg);
+  if (e.novoContato && !r.apagarDados) r.respostas = comAviso(r.respostas, avisoPrivacidade(cfg));
+  return r;
+}
+function passoBase(s, e, cfg) {
   const t = norm(e.texto), esc = e.escolha || "";
   const out = (sessao, respostas, extra = {}) => ({ sessao: { ...sessao, atualizado: Date.now() }, respostas, ...extra });
   const menu = (saud) => menuProdutos(cfg, saud);
@@ -117,6 +142,11 @@ export function passo(s, e, cfg) {
   }
 
   // comandos que valem em qualquer etapa
+  if (RE_APAGAR.test(t)) return out({ ...novaSessao(), etapa: "apagar" }, [{ tipo: "botoes", texto: T(cfg, "apagarPergunta"), botoes: [{ id: "apagar:sim", titulo: "Sim, apagar" }, { id: "apagar:nao", titulo: "Não" }] }]);
+  if (s?.etapa === "apagar") {
+    if (esc === "apagar:sim" || SIM.has(t) || t === "sim, apagar" || t === "apagar") return { sessao: null, respostas: [], apagarDados: true };
+    if (esc === "apagar:nao" || NAO.has(t)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "apagarDesistiu"))]);
+  }
   if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
   if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return comeco();
   if (t === "cancelar" || esc === "cancelar") return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });

@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import { clientePorPhoneId, contexto } from "../lib/clientes.js";
 import { enviar, lerEntradas } from "../lib/wa.js";
 import { passo, textoEquipe, confirmacaoCliente } from "../lib/fluxo.js";
+import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
 import { log } from "../lib/log.js";
 
 export function GET(request) {
@@ -39,7 +40,15 @@ async function processarMensagem(ctx, e) {
   if (!(await st.primeiraVez(e.id))) return "repetida";     // a Meta às vezes reenvia
   if (ctx.equipe().includes(e.de)) return "da equipe";       // o bot não atende a própria equipe
   const s = await st.getSessao(e.de);
+  e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
   const r = passo(s, e, cfg);
+
+  if (r.apagarDados) { // LGPD: apaga sessão e marcas, anonimiza os pedidos do contato
+    const n = await st.apagarTitular(e.de);
+    log("titular_apagou_dados", { cliente: ctx.slug, pedidos: n });
+    await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: preencher(cfg.textos?.apagarFeito ?? TEXTOS_PADRAO.apagarFeito, { n, loja: cfg.nome }) }, "apagar");
+    return "apagado";
+  }
 
   if (r.pedido) {
     // trava por contato + chave de idempotência: um segundo "Confirmar" não cria outro pedido

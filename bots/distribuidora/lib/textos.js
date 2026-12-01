@@ -10,6 +10,11 @@ export const TEXTOS_PADRAO = {
   fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode pedir agora: o pedido será entregue a partir das {hora}{sufixo}.",
   fechadoSemPedido: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Mande uma mensagem a partir desse horário. 🙂",
   fechouNoMeio: "⏰ Fechamos enquanto você montava o pedido, então ele não foi registrado. Abrimos {quando} às {hora}; é só mandar *oi* nesse horário.",
+  // LGPD (docs/seguranca.md §4.3). {dias} = retencaoDias; {contato}/{link} vêm de `privacidade` na config
+  avisoPrivacidade: "🔒 Para entregar, guardamos seu nome, telefone, endereço e pedido por até {dias} dias, só para atender você. Não vendemos seus dados. Para apagar, escreva *apagar meus dados*{contato}.{link}",
+  apagarPergunta: "Quer mesmo apagar seus dados? Isso apaga a conversa em andamento e tira seu nome, telefone e endereço dos pedidos já feitos.",
+  apagarFeito: "Pronto: seus dados foram apagados. Conversa apagada e {n} pedido(s) sem nome, telefone e endereço. Se mandar mensagem de novo, começamos do zero.",
+  apagarDesistiu: "Certo, nada foi apagado. Para fazer um pedido, mande *oi*.",
   naoEntendi: "Não entendi essa mensagem. 🙂 Por favor, escreva ou toque nos botões.",
 };
 
