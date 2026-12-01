@@ -18,6 +18,8 @@ export const TEXTOS_PADRAO = {
   // avisos ao cliente quando a equipe muda o status no painel. {n} = número do pedido
   statusSaiu: "🛵 Seu pedido *#{n}* saiu para entrega! Logo chega aí.",
   statusEntregue: "✅ Pedido *#{n}* entregue. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
+  expirou: "⌛ Seu pedido anterior expirou porque ficou um tempo sem resposta. Vamos começar de novo?",
+  atendenteDeNovo: "Já avisei a equipe há pouco. 🙋 Logo uma pessoa fala com você. Para voltar ao robô, mande *menu*.",
   naoEntendi: "Não entendi essa mensagem. 🙂 Por favor, escreva ou toque nos botões.",
 };
 

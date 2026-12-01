@@ -74,6 +74,7 @@ async function processarMensagem(ctx, e) {
   if (ctx.equipe().includes(e.de)) return "da equipe";       // o bot não atende a própria equipe
   const s = await st.getSessao(e.de);
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
+  e.expirou = !s && !e.novoContato && await st.sessaoExpirou(e.de); // tinha pedido em andamento e a sessão venceu
   const r = passo(s, e, cfg);
 
   if (r.apagarDados) { // LGPD: apaga sessão e marcas, anonimiza os pedidos do contato
@@ -99,7 +100,10 @@ async function processarMensagem(ctx, e) {
   }
 
   if (r.sessao) await st.setSessao(e.de, r.sessao);
-  if (r.avisarAtendente) await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${e.nome || "Cliente"} · wa.me/${e.de}\nChame o cliente pelo link acima. O robô fica em silêncio com ele até ele mandar *menu*.`);
+  if (r.avisarAtendente && (await st.atendenteRecente(e.de))) { // já avisou nos últimos 10 min: não repete o aviso
+    log("atendente_repetido", { cliente: ctx.slug });
+    r.respostas = [{ tipo: "texto", texto: preencher(cfg.textos?.atendenteDeNovo ?? TEXTOS_PADRAO.atendenteDeNovo, { loja: cfg.nome }) }];
+  } else if (r.avisarAtendente) await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${e.nome || "Cliente"} · wa.me/${e.de}\nChame o cliente pelo link acima. O robô fica em silêncio com ele até ele mandar *menu*.`);
   for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
   return "ok";
 }

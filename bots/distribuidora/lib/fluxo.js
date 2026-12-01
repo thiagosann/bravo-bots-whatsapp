@@ -80,6 +80,7 @@ function perguntaDaEtapa(s, e, cfg) {
     case "troco": return perguntaTroco();
     case "nome": return perguntaNome(e.nome);
     case "confirmar": return perguntaConfirmar(s, cfg);
+    case "corrigir": return perguntaCorrigir();
     default: return null;
   }
 }
@@ -105,12 +106,41 @@ function comAviso(respostas, aviso) {
 }
 
 const RE_ATENDENTE = /^(quero )?(falar com )?(o |a |um |uma )?(atendente|humano|pessoa)$/;
+const RE_CANCELAR = /^(eu )?(quero |pode |por favor |pfv )?(cancela|cancelar|cancele|cancelo|cancelamento)( (o |meu |esse |este |do )?pedido)?( por favor)?$/;
+const RE_VOLTAR = /^(voltar|volta|volte|anterior|etapa anterior)$/;
+const MAIS_SIM = new Set([...SIM, "adicionar outro", "adicionar", "mais", "outro", "quero mais"]);
+const MAIS_NAO = new Set([...NAO, "nao, continuar", "continuar", "so isso", "e so isso", "nada", "nao quero mais", "finalizar"]);
+const SEM_REF = new Set([...NAO, "nenhuma", "nenhum", "sem", "sem referencia", "nao tem", "nao ha", "pular", "-", "nada"]);
+const SEM_TROCO = new Set([...NAO, "sem troco", "nao preciso", "nao precisa", "nao preciso de troco", "nao precisa de troco", "sem", "nenhum", "nada", "valor certo", "trocado"]);
+const NAO_E_NOME = new Set([...SIM, ...NAO, "pode usar", "certo", "beleza", "blz", "esse", "este", "usar"]);
+
+// Produto pelo texto: nome exato/id, ou nome que contém o texto (3+ letras ou só números), ou apelido da config
+function acharProdutos(cfg, t) {
+  t = t.replace(/^(eu )?(quero|queria|manda|mande|me ve|preciso de)\s+/, "").replace(/^(um|uma|o|a)\s+/, "");
+  if (!t) return [];
+  const exato = cfg.produtos.filter(p => norm(p.nome) === t || p.id === t || (p.apelidos || []).some(a => norm(a) === t));
+  if (exato.length) return exato;
+  if (t.length < 3 && !/^\d+$/.test(t)) return [];
+  return cfg.produtos.filter(p => norm(p.nome).includes(t) || (p.apelidos || []).some(a => norm(a).includes(t)));
+}
+const escolherEntre = (lista, t) => ({
+  tipo: "lista", botao: "Ver opções", texto: `Temos mais de uma opção para *${t}*. Qual você quer?`,
+  secoes: [{ titulo: "Opções", itens: lista.slice(0, MAX_PRODUTOS_LISTA).map(p => ({ id: "prod:" + p.id, titulo: p.nome.slice(0, 24), desc: brl(p.preco) })) },
+    { titulo: "Atendimento", itens: [{ id: "atend", titulo: "Falar com atendente", desc: "Uma pessoa responde você" }] }],
+});
+const perguntaCorrigir = () => ({
+  tipo: "lista", botao: "Corrigir", texto: "O que você quer corrigir? O resto do pedido fica como está.",
+  secoes: [{ titulo: "Corrigir", itens: [
+    { id: "cor:itens", titulo: "Produtos", desc: "Escolher os produtos de novo" }, { id: "cor:endereco", titulo: "Endereço", desc: "Endereço e referência" },
+    { id: "cor:pagamento", titulo: "Pagamento", desc: "Forma de pagamento e troco" }, { id: "cor:nome", titulo: "Nome", desc: "Quem vai receber" }] }],
+});
+const valorTroco = (t) => { const m = t.replace(/r\$|reais|real/g, "").match(/\d+(?:[.,]\d{1,2})?/); return m ? Number(m[0].replace(",", ".")) : NaN; };
 
 /**
  * @param s sessão atual (ou null)
- * @param e entrada {de, nome, tipo, texto, escolha, local}
+ * @param e entrada {de, nome, tipo, texto, escolha, local, novoContato?, expirou?, agora?}
  * @param cfg config do cliente (clientes/<slug>/config.js)
- * @returns {sessao, respostas:[], pedido?, chave?, avisarAtendente?, encerrar?}
+ * @returns {sessao, respostas:[], pedido?, chave?, avisarAtendente?, encerrar?, apagarDados?}
  */
 export function passo(s, e, cfg) {
   const r = passoBase(s, e, cfg);
@@ -122,13 +152,17 @@ function passoBase(s, e, cfg) {
   const out = (sessao, respostas, extra = {}) => ({ sessao: { ...sessao, atualizado: Date.now() }, respostas, ...extra });
   const menu = (saud) => menuProdutos(cfg, saud);
   const agora = e.agora || relogio.agora();
+  const expirou = !s && e.expirou ? [txt(T(cfg, "expirou"))] : [];
   // começo de conversa (saudação + produtos). Fechado: avisa quando abre; sem pedido agendado, não abre sessão.
   const comeco = (antes = []) => {
     const h = situacao(cfg, agora);
-    if (h.aberto) return out({ ...novaSessao(), etapa: "produto" }, [...antes, menu(true)]);
-    if (!aceitaAgendado(cfg)) return { sessao: null, respostas: [...antes, txt(T(cfg, "fechadoSemPedido", varsHorario(h)))], fechado: true };
-    return out({ ...novaSessao(), etapa: "produto" }, [...antes, menuProdutos(cfg, true, T(cfg, "fechadoAgendado", varsHorario(h)))]);
+    if (h.aberto) return out({ ...novaSessao(), etapa: "produto" }, [...expirou, ...antes, menu(true)]);
+    if (!aceitaAgendado(cfg)) return { sessao: null, respostas: [...expirou, ...antes, txt(T(cfg, "fechadoSemPedido", varsHorario(h)))], fechado: true };
+    return out({ ...novaSessao(), etapa: "produto" }, [...expirou, ...antes, menuProdutos(cfg, true, T(cfg, "fechadoAgendado", varsHorario(h)))]);
   };
+  // chegou ao resumo (no fluxo normal ou depois de corrigir um item)
+  const irConfirmar = (ns) => { const f = { ...ns, etapa: "confirmar", corrigindo: false, chave: crypto.randomUUID() }; return out(f, [perguntaConfirmar(f, cfg)]); };
+  const irNome = (ns) => ns.corrigindo ? irConfirmar(ns) : out({ ...ns, etapa: "nome" }, [perguntaNome(e.nome)]);
 
   // Mensagem sem conteúdo útil: áudio, imagem, vídeo, documento, figurinha, contato, reação, emoji solto,
   // tipo não suportado. Localização só vale na etapa de endereço.
@@ -149,14 +183,20 @@ function passoBase(s, e, cfg) {
   }
   if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
   if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return comeco();
-  if (t === "cancelar" || esc === "cancelar") return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
+  if (esc === "cancelar" || RE_CANCELAR.test(t)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
+  if (RE_VOLTAR.test(t) && s.etapa !== "humano") { const v = voltar(s, e, cfg); if (v) return out(v.sessao, [v.pergunta]); }
 
   switch (s.etapa) {
     case "humano": return out(s, []); // o bot fica em silêncio; a equipe responde pelo celular
     case "fim": case "inicio": return comeco();
 
     case "produto": {
-      const id = esc.startsWith("prod:") ? esc.slice(5) : (cfg.produtos.find(p => t && norm(p.nome).includes(t))?.id);
+      let id = esc.startsWith("prod:") ? esc.slice(5) : "";
+      if (!id) {
+        const achados = acharProdutos(cfg, t);
+        if (achados.length > 1) return out(s, [escolherEntre(achados, String(e.texto || "").trim().slice(0, 40))]);
+        id = achados[0]?.id;
+      }
       if (!prod(cfg, id)) return out(s, [menu(false)]);
       return out({ ...s, etapa: "qtd", atual: id }, [perguntaQtd(prod(cfg, id))]);
     }
@@ -169,41 +209,45 @@ function passoBase(s, e, cfg) {
       return out(ns, [perguntaMais(ns, cfg)]);
     }
     case "mais":
-      if (esc === "mais:sim" || t === "sim") return out({ ...s, etapa: "produto" }, [menu(false)]);
-      if (esc === "mais:nao" || t === "nao") return out({ ...s, etapa: "endereco" }, [perguntaEndereco(cfg)]);
+      if (esc === "mais:sim" || MAIS_SIM.has(t)) return out({ ...s, etapa: "produto" }, [menu(false)]);
+      if (esc === "mais:nao" || MAIS_NAO.has(t)) return s.corrigindo ? irConfirmar(s) : out({ ...s, etapa: "endereco" }, [perguntaEndereco(cfg)]);
       return out(s, [perguntaMais(s, cfg)]);
     case "endereco":
       if (e.local) return out({ ...s, local: e.local, endereco: e.local.endereco || "", etapa: "referencia" }, [perguntaRef()]);
       if (t.length < 8) return out(s, [txt("Preciso do endereço completo: *rua, número e bairro*. Ou mande a localização 📍.")]);
-      return out({ ...s, endereco: e.texto.trim(), etapa: "referencia" }, [perguntaRef()]);
+      return out({ ...s, local: null, endereco: e.texto.trim(), etapa: "referencia" }, [perguntaRef()]);
     case "referencia": {
-      const pular = esc === "ref:pular" || t === "pular";
+      const pular = esc === "ref:pular" || SEM_REF.has(t);
       const ref = pular ? "" : String(e.texto || "").trim();
       if (!pular && !ref) return out(s, [perguntaRef()]); // entrada vazia não pula sozinha
-      return out({ ...s, referencia: ref, etapa: "pagamento" }, [perguntaPag(s, cfg)]);
+      const ns = { ...s, referencia: ref };
+      return ns.corrigindo ? irConfirmar(ns) : out({ ...ns, etapa: "pagamento" }, [perguntaPag(s, cfg)]);
     }
     case "pagamento": {
       const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? cfg.pagamentos.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id : undefined);
       if (!cfg.pagamentos.some(p => p.id === id)) return out(s, [perguntaPag(s, cfg)]);
       if (pedeTroco(cfg, id)) return out({ ...s, pagamento: id, etapa: "troco" }, [perguntaTroco()]);
-      return out({ ...s, pagamento: id, troco: "", etapa: "nome" }, [perguntaNome(e.nome)]);
+      return irNome({ ...s, pagamento: id, troco: "" });
     }
     case "troco": {
-      const sem = esc === "troco:nao" || /^n(ao)?$/.test(t);
-      const troco = sem ? "" : String(e.texto || "").trim();
-      if (!sem && !troco) return out(s, [perguntaTroco()]); // entrada vazia não vira "sem troco"
-      return out({ ...s, troco, etapa: "nome" }, [perguntaNome(e.nome)]);
+      if (esc === "troco:nao" || SEM_TROCO.has(t)) return irNome({ ...s, troco: "" });
+      if (SIM.has(t)) return out(s, [txt("Para quanto é o troco? Escreva o valor (ex.: 200).")]);
+      const v = valorTroco(t);
+      if (!(v > 0)) return out(s, [perguntaTroco()]);          // texto sem valor não vira troco
+      if (v < total(s, cfg)) return out(s, [txt(`O total é *${brl(total(s, cfg))}*. Para quanto é o troco? Escreva um valor maior que o total, ou toque em Não preciso.`), perguntaTroco()]);
+      return irNome({ ...s, troco: String(e.texto).trim() });
     }
     case "nome": {
-      const nome = esc === "nome:ok" ? e.nome : String(e.texto || "").trim();
+      let nome = String(e.texto || "").trim();
+      if (esc === "nome:ok" || (SIM.has(t) && e.nome) || t === "pode usar") nome = e.nome;
+      else if (NAO.has(t)) return out(s, [txt("Tudo bem. Escreva o nome de quem vai receber.")]);
+      else if (NAO_E_NOME.has(t)) nome = "";
       if (!nome || nome.length < 2) return out(s, [perguntaNome(e.nome)]);
-      // chave de idempotência: o mesmo resumo confirmado duas vezes gera um pedido só
-      const ns = { ...s, nomeCliente: nome, etapa: "confirmar", chave: crypto.randomUUID() };
-      return out(ns, [perguntaConfirmar(ns, cfg)]);
+      return irConfirmar({ ...s, nomeCliente: nome }); // chave nova: o mesmo resumo confirmado 2 vezes gera 1 pedido
     }
     case "confirmar":
-      if (esc === "corrigir" || t === "corrigir") return out({ ...novaSessao(), etapa: "produto" }, [txt("Sem problema, vamos refazer. 👇"), menu(false)]);
-      if (esc === "ok" || ["sim", "confirmar", "ok"].includes(t)) {
+      if (esc === "corrigir" || t === "corrigir" || NAO.has(t)) return out({ ...s, etapa: "corrigir" }, [perguntaCorrigir()]);
+      if (esc === "ok" || SIM.has(t) || t === "confirmar" || t === "confirmo") {
         const h = situacao(cfg, agora);
         if (!h.aberto && !aceitaAgendado(cfg)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "fechouNoMeio", varsHorario(h)))]);
         const pedido = { telefone: e.de, nomeCliente: s.nomeCliente, itens: s.itens, total: total(s, cfg), endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local), pagamento: s.pagamento, troco: s.troco || "" };
@@ -212,13 +256,43 @@ function passoBase(s, e, cfg) {
         return out({ ...novaSessao(), etapa: "fim" }, [], { pedido, chave });
       }
       return out(s, [perguntaConfirmar(s, cfg)]);
+    case "corrigir": {
+      const o = esc.startsWith("cor:") ? esc.slice(4)
+        : /^(produtos?|itens?|quantidade)$/.test(t) ? "itens" : /^endereco|^referencia/.test(t) ? "endereco"
+        : /^(pagamento|forma de pagamento|troco)$/.test(t) ? "pagamento" : /^nome$/.test(t) ? "nome" : "";
+      const c = { ...s, corrigindo: true };
+      if (o === "itens") return out({ ...c, itens: [], atual: null, etapa: "produto" }, [txt("Certo, escolha os produtos de novo. 👇"), menu(false)]);
+      if (o === "endereco") return out({ ...c, endereco: "", referencia: "", local: null, etapa: "endereco" }, [perguntaEndereco(cfg)]);
+      if (o === "pagamento") return out({ ...c, troco: "", etapa: "pagamento" }, [perguntaPag(s, cfg)]);
+      if (o === "nome") return out({ ...c, etapa: "nome" }, [perguntaNome(e.nome)]);
+      return out(s, [perguntaCorrigir()]);
+    }
     default:
       return comeco();
   }
 }
 
+// "voltar": a etapa anterior do roteiro, com a pergunta dela
+function voltar(s, e, cfg) {
+  const ir = (etapa, pergunta, extra = {}) => ({ sessao: { ...s, ...extra, etapa }, pergunta });
+  const ultimo = s.itens.at(-1);
+  switch (s.etapa) {
+    case "produto": return s.itens.length ? ir("mais", perguntaMais(s, cfg)) : null;
+    case "qtd": return ir("produto", menuProdutos(cfg, false), { atual: null });
+    case "mais": return ultimo && prod(cfg, ultimo.id) ? ir("qtd", perguntaQtd(prod(cfg, ultimo.id)), { atual: ultimo.id }) : ir("produto", menuProdutos(cfg, false));
+    case "endereco": return ir("mais", perguntaMais(s, cfg));
+    case "referencia": return ir("endereco", perguntaEndereco(cfg));
+    case "pagamento": return ir("referencia", perguntaRef());
+    case "troco": return ir("pagamento", perguntaPag(s, cfg));
+    case "nome": return pedeTroco(cfg, s.pagamento) ? ir("troco", perguntaTroco()) : ir("pagamento", perguntaPag(s, cfg));
+    case "confirmar": return ir("nome", perguntaNome(e.nome));
+    case "corrigir": return ir("confirmar", perguntaConfirmar(s, cfg));
+    default: return null;
+  }
+}
+
 export function confirmacaoCliente(p, cfg, pixChave = "") {
   return txt([`✅ Pedido *#${p.n}* recebido! ${p.agendado ? `Estamos fechados agora: ele será entregue a partir das ${p.agendado}.` : `Previsão de entrega: ${cfg.entrega?.previsao || "em breve"}.`}`,
-    p.pagamento === "pix" && pixChave ? `\nChave Pix: *${pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : "",
+    p.pagamento === "pix" ? (pixChave ? `\nChave Pix: *${pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : `\nO Pix (${brl(p.total)}) é feito na entrega.`) : "",
     "\nPara um novo pedido, é só mandar *oi*."].join(""));
 }
