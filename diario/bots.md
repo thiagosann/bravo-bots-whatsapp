@@ -21,3 +21,8 @@
 - O quê: Thiago avisou (direto nesta sessão) que vai comprar um chip novo para criar mais um WhatsApp.
 - Detalhes: orientei conforme docs/integracoes.md (fonte oficial): o número precisa receber SMS ou ligação para o código; número já usado no WhatsApp não pode ser registrado na Cloud API sem antes ser apagado; portfólio novo aceita até 2 números registrados. Recomendação: se o chip for o número do bot, não instalar WhatsApp nele.
 - Pendências: Thiago confirmar o uso do chip (número do bot × celular da equipe que recebe os pedidos) e o nome de exibição.
+
+### 2026-12-01 20:28 — PEDIDO
+- O quê: Thiago quer tirar do papel e monetizar rápido ("já tenho clientes esperando"); perguntou o prazo do MVP funcional.
+- Resposta: código do bot da distribuidora praticamente pronto (42 testes ok). Estimativa: bot funcionando no número de teste em 1 dia depois que o Thiago configurar; 1º cliente real em ~3 a 5 dias úteis, limitado pela Meta (registro do chip, nome de exibição, modelo de aviso em até 24 h, pagamento na conta) e pelas decisões abertas (GLP, Vercel Pro). Verificação da empresa não trava o início (o limite de 250 vale só para mensagens fora da janela). Novos clientes de outros ramos: ~1 dia cada como cópia configurada, ou o motor multi-cliente em ~3 a 5 dias.
+- Pendências: Thiago dizer quem são os clientes esperando (ramos) e fazer a configuração da Meta/Upstash.
