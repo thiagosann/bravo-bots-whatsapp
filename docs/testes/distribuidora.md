@@ -1,272 +1,457 @@
 # Testes do bot da distribuidora (gás e água)
 
-Responsável: `qa-bots`. Código testado: `bots/distribuidora/` (versão 0.1.0, estado de 2026-12-01).
-Este documento descreve o comportamento do código **atual**. Onde o comportamento é duvidoso, há uma **OBSERVAÇÃO** (OBS-nn) com sugestão. Nenhum código foi alterado.
+Responsável: `qa-bots`. Código testado: `bots/distribuidora/` (versão 0.3.0, motor multi-cliente, estado de 2026-12-01).
+Este documento descreve o comportamento do código **atual**. Nenhum código foi alterado pelo QA: o que está errado está na seção 4 (BUG-nn) e o que depende de decisão está na seção 5 (OBS-nn).
 
-## 1. Resultado do teste automático (2026-12-01)
+## 1. Estado do teste automático (2026-12-01)
 
-Comando: `cd bots/distribuidora && node teste-conversa.mjs` (usa a memória do processo no lugar do Redis e uma Meta simulada; não envia nada de verdade).
+Comando: `cd bots/distribuidora && npm test` (`node --test test/*.test.mjs`). Usa Redis em memória, Meta simulada (`test/ajuda.mjs`) e relógio fixo (quarta 02/12/2026 10:00 em Fortaleza). Nada sai para a Meta.
+**Resultado: 80 testes, 80 verdes, 0 falhas.** O antigo `teste-conversa.mjs` não existe mais; os arquivos agora são:
 
-| Verificação | Resultado |
+| Arquivo | O que cobre (nº da saída do `npm test`) |
 |---|---|
-| `GET` de verificação do webhook (token certo / errado) | 200 / 403 |
-| Pedido completo: 2 itens, endereço curto "abc" recusado, endereço certo, referência, dinheiro com troco 300, nome do perfil, confirmar | Pedido #1 criado, cliente e distribuidora avisados, total R$ 262,00 |
-| Mensagem repetida (mesmo id) | Nenhuma resposta (ignorada) |
-| Localização + Pix + referência pular + nome digitado ("João") | Pedido #2 criado, com link do mapa |
-| Atendente: aviso à distribuidora, bot em silêncio ("alô?"), "menu" volta | OK |
-| Mensagem vinda do número da distribuidora | 0 respostas (ignorada) |
-| Painel com senha: lista os pedidos (2) e mostra o endereço | 200, OK |
-| Painel: mudar status do pedido 1 para "saiu" | 303, pedido aparece como "saiu" |
-| Painel sem senha | 401 |
+| `avisos.test.mjs` (1-6) | Aviso à equipe: texto recusado cai no modelo `aviso_novo_pedido` (4 parâmetros); modelo recusado ou ausente só conta "aviso que falhou" e o painel mostra; status `failed` da Meta dispara o modelo uma vez; atendente não usa o modelo de pedido; nunca manda modelo a quem não é da equipe |
+| `clientes.test.mjs` (7-13) | Config válida/errada; isolamento entre dois clientes (sessão, pedidos, numeração, painel); `phone_number_id` desconhecido ignorado; variável nova tem prioridade sobre a antiga; mesmo `phone_number_id` em dois clientes = nenhum atende; lote de mensagens; `/painel` redireciona e slug desconhecido = 404 |
+| `horario.test.mjs` (14-17) | `situacao()` no fuso; fechado aceita pedido agendado; aberto não agenda; `aceitarAgendado:false` |
+| `lgpd.test.mjs` (18-22) | Aviso de privacidade só na 1ª mensagem; contato/link da config; "apagar meus dados" (confirma, apaga, anonimiza só os do contato); "não" não apaga; prazos de retenção |
+| `novo-cliente.test.mjs` (23) | `npm run novo-cliente` cria config válida e registra no índice |
+| `painel.test.mjs` (24-34) | Senha, 401, senha com ":", 1 LRANGE + 1 MGET, CSRF, mudança de status válida, limite de 10 senhas erradas (429), navegação de dias, total do dia, aviso ao cliente em "Saiu"/"Entregue" |
+| `roteiro.test.mjs` (35-45) | Cancelar por frases; sim/não por texto; referência "não"; troco; nome "ok"; "voltar"; "Corrigir" por parte; gás ambíguo; sessão expirada avisa; atendente repetido; Pix sem chave |
+| `webhook.test.mjs` (46-80) | GET de verificação; 503 sem `APP_SECRET`; assinatura; pedido completo; mensagem repetida; localização + Pix; atendente; mensagem da distribuidora; áudio em cada etapa; imagem/figurinha/reação/emoji/não suportado/localização no pagamento; confirmação dupla (3 testes) e falha no envio; versão da Graph API; lista com 10+ produtos; "atendente" como 1ª mensagem; mensagem sem `from` |
 
-O script terminou sem erro. Não há `assert`: ele imprime a conversa e quem lê confere (o "ok" acima é conferência por leitura da saída). **O teste automático não cobre**: Redis real, expiração de 2 h, assinatura da Meta, envio real, painel em celular, tipos de mensagem não suportados, confirmação dupla, vários números de distribuidora, texto livre fora do roteiro. Parte disso foi verificada por mim com scripts descartáveis (marcado como "verificado por script" nos casos); isso **não** entrou no repositório.
+**O automático não cobre** (por isso os scripts exploratórios da seção 4 e o celular da seção 6): Redis real (Upstash), expiração real de 2 h, vários endereços/formatos de número, mudança de preço depois do pedido, taxa de entrega diferente de zero, Corrigir + voltar, meia-noite/domingo no painel, `?dia=` inválido, equipe sem número, falha de Redis, frases de "apagar meus dados" com pontuação, `horario.semana` vazio, slug com maiúscula no painel.
 
-Legenda das colunas: **Auto** = coberto por `teste-conversa.mjs` (sim / não). **Celular** = só dá para validar de verdade no número de teste da Meta (sim / não; "não" = dá para validar rodando o código, mas repita 1 vez no celular no roteiro da seção 5).
+Legenda das colunas: **Auto** = coberto pelo `npm test` (`sim` + arquivo, `parcial`, `não`). **Cel.** = só vale de verdade no número de teste da Meta (`sim`) ou basta rodar o código e repetir uma vez no celular (`não`). **Expl.** = verificado por script descartável do QA (fora do repo) nesta rodada.
 
-Notação: `[Botão]` = toque no botão; `(lista) X` = escolha na lista "Ver produtos"; `"texto"` = digitado. Produtos de exemplo: Gás P13 R$ 110, Gás P45 R$ 420, Água 20 L R$ 14, Água 10 L R$ 9; taxa de entrega 0; pagamentos Pix, Dinheiro, Cartão na entrega.
+Notação: `[Botão]` = toque; `(lista) X` = item da lista "Ver produtos"; `"texto"` = digitado. Produtos de exemplo (`distribuidora-teste`): Gás P13 R$ 110, Gás P45 R$ 420, Água 20 L R$ 14, Água 10 L R$ 9; taxa 0; pagamentos Pix, Dinheiro, Cartão na entrega. Horário de teste: seg-sáb 07:00-20:00, dom 08:00-12:00, `aceitarAgendado: true`.
 
 ## 2. Casos de teste
 
 ### 2.1 Caminho feliz e itens
 
-| Nº | Entrada (passo a passo) | Resultado esperado (código atual) | Auto | Celular |
+| Nº | Entrada | Resultado esperado (código atual) | Auto | Cel. |
 |---|---|---|---|---|
-| CT-01 | 1. "oi" 2. (lista) Gás P13 3. [2] 4. [Não, continuar] 5. "Rua das Flores, 123, Centro" 6. "casa azul" 7. [Cartão na entrega] 8. [Pode usar] 9. [Confirmar] | Saudação com lista; pergunta qtd (botões 1/2/3); "Anotado" com 2x R$ 220,00; pede endereço; pede referência; "Total: R$ 220,00. Como vai pagar?"; pergunta nome com o do perfil; resumo com "Cartão na entrega" (sem linha de troco); após Confirmar: "Pedido #N recebido, previsão 30 a 50 minutos". Distribuidora recebe "NOVO PEDIDO #N" com link `wa.me`. Pedido aparece no painel como "Novo". | parcial (a rota com dinheiro/troco está coberta; cartão não) | sim |
-| CT-02 | Dois produtos: Gás P13 [2] > [Adicionar outro] > Água 20 L, digitar "3" > [Não, continuar] > resto como CT-01 | Resumo com 2 linhas (R$ 220 + R$ 42) e total R$ 262,00. | sim | não |
-| CT-03 | Os 4 produtos, em sequência, 1 de cada | Total R$ 553,00. Lista não oferece "produto já escolhido" (continua mostrando os 4). | não | não |
-| CT-04 | Gás P13 [2] > [Adicionar outro] > Gás P13 [1] | **Substitui**, não soma: fica 1x Gás P13 (não 3x). O produto repetido vai para o **fim** da lista de itens. Mensagem é só o "Anotado" (não avisa que trocou). Ver OBS-09. Verificado por script. | não | não |
-| CT-05 | Pedido pelo botão de Pix com chave configurada (`PIX_CHAVE`) | Após confirmar, cliente recebe também "Chave Pix: ... (R$ total). Se preferir, pague na entrega." Verificado por script. | não | sim |
-| CT-06 | Pix **sem** `PIX_CHAVE` | Confirmação sem linha da chave Pix (cliente não sabe para onde pagar). Ver OBS-14. | sim (caso Pix do teste) | sim |
-| CT-07 | Total acima de R$ 1.000 (ex.: Gás P45 x20 = R$ 8.400) | Aceito; sem limite de valor. Só confira que o resumo cabe (limite de 1024 caracteres do corpo do botão, cortado). | não | não |
+| CT-01 | "oi" > (lista) Gás P13 > [2] > [Não, continuar] > "Rua das Flores, 123, Centro" > "casa azul" > [Cartão na entrega] > [Pode usar] > [Confirmar] | Saudação com lista (na 1ª mensagem do contato, aviso de privacidade no corpo); pergunta qtd; "Anotado"; endereço; referência; total e pagamento; nome do perfil; resumo; "Pedido #N recebido, previsão 30 a 50 minutos". Equipe recebe "NOVO PEDIDO #N" com `wa.me`. Aparece no painel como "Novo". | parcial: pedido com dinheiro/troco e com Pix (webhook.test); cartão não | sim |
+| CT-02 | Gás P13 [2] > [Adicionar outro] > Água 20 L "3" > [Não, continuar] > resto igual | Resumo com 2 linhas e total R$ 262,00 | sim (webhook.test pedido completo) | não |
+| CT-03 | Os 4 produtos, 1 de cada | Total R$ 553,00 | não | não |
+| CT-04 | Gás P13 [2] > [Adicionar outro] > Gás P13 [1] | **Substitui** (não soma): fica 1x; o repetido vai para o fim da lista; sem aviso de troca. Ver OBS-09. Expl. | não | não |
+| CT-05 | Pix com `PIX_CHAVE` definida | Confirmação traz "Chave Pix: ... (R$ total)" | sim (roteiro.test Pix com chave) | sim |
+| CT-06 | Pix **sem** chave | Confirmação diz "O Pix (R$ x) é feito na entrega." (OBS-14 resolvida) | sim (roteiro.test) | não |
+| CT-07 | Total grande (Gás P45 x20 = R$ 8.400) | Aceito, sem limite de valor. Valores acima de mil saem sem separador ("R$ 8400,00"). | não | não |
+| CT-08 | Taxa de entrega > 0 (config `entrega.taxa: 5`) | Pergunta de pagamento mostra "(com entrega de R$ 5,00)", mas resumo, aviso da equipe e painel mostram só os itens e um total maior (R$ 220 + 5 = R$ 225). Ver BUG-09. Expl. | não | não |
+| CT-09 | Centavos: produto R$ 9,90 x3 + 0,10 + 0,20 + taxa 0,30 | Total gravado 30.300000000000004 (exibido R$ 30,30). Ver BUG-14. Expl. | não | não |
 
 ### 2.2 Voltar, corrigir e cancelar
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-10 | Chegar no resumo e tocar [Corrigir] | Mensagem "Sem problema, vamos refazer." + lista de produtos. **Apaga tudo** (itens, endereço, pagamento): recomeça do zero. Ver OBS-04. | não | sim |
-| CT-11 | Digitar "corrigir" no resumo | Igual ao CT-10. | não | não |
-| CT-12 | Digitar "voltar" em cada etapa (endereço, referência, troco, nome) | **Não existe "voltar".** Endereço: "Preciso do endereço completo" (6 letras). Referência: vira a referência "voltar". Troco: vira "troco para voltar". Nome: vira o nome "voltar". Pagamento/quantidade: repete a pergunta. Ver OBS-04. Verificado por script. | não | não |
-| CT-13 | Digitar "menu" (ou "inicio", "recomecar", "novo pedido") em qualquer etapa | Zera a conversa e mostra a saudação com a lista. Itens já escolhidos são perdidos. | não | sim |
-| CT-14 | [Cancelar] no resumo | "Pedido cancelado. Quando quiser, é só mandar oi." Nada vai para a distribuidora. Próxima mensagem qualquer mostra a saudação. | não | sim |
-| CT-15 | Digitar "cancelar" (com ou sem maiúscula) em cada etapa: produto, quantidade, mais, endereço, referência, pagamento, troco, nome | Em todas: mensagem de cancelado e conversa zerada. (Só aceita a palavra exata "cancelar".) | não | não |
-| CT-16 | Digitar "cancela", "quero cancelar", "cancelar pedido" em etapas de texto livre | **Não cancela.** No endereço, "quero cancelar" é gravado como endereço; na referência/nome/troco, é gravado como valor. Ver OBS-05. Verificado por script. | não | não |
-| CT-17 | Cancelar pelo painel (ver CT-90) | Só muda o status; o cliente **não** é avisado. Ver OBS-16. | não | não |
+| CT-10 | No resumo, [Corrigir] | Lista "O que você quer corrigir?" (Produtos, Endereço, Pagamento, Nome). O resto do pedido é mantido. | sim (roteiro.test Corrigir) | sim |
+| CT-11 | "corrigir" ou "não" digitado no resumo | Igual ao CT-10. "ok"/"sim" confirma. Na lista, "endereço"/"nome" digitados funcionam; "o endereço" não (repete a lista). Expl. | parcial | não |
+| CT-12 | "voltar" em cada etapa | Volta uma etapa com a pergunta dela e **nunca é gravado como valor**. No produto sem itens repete o menu. Em humano: silêncio. | sim (roteiro.test voltar) | não |
+| CT-13 | "menu", "inicio", "recomecar", "novo pedido" em qualquer etapa | Zera e mostra a saudação com a lista. Expl. (9 etapas) | parcial | sim |
+| CT-14 | [Cancelar] no resumo | "Pedido cancelado." Nada vai para a equipe. | sim (roteiro.test cancelar) | sim |
+| CT-15 | "cancelar", "cancela", "quero cancelar", "cancelar pedido", "pode cancelar o pedido por favor" em cada etapa | Cancela em todas, mesmo nas de texto livre. Expl. (9 etapas) | sim (roteiro.test) | não |
+| CT-16 | "cancelar" em modo atendente | Responde "Pedido cancelado" e **sai do modo humano** (o robô volta a falar). Ver OBS-13. Expl. | não | não |
+| CT-17 | Cancelar pelo painel | Muda o status; o cliente **não** é avisado (decisão pendente, OBS-16) | sim (painel.test) | não |
+| CT-18 | Corrigir > Produtos: escolher outro produto e quantidade | Itens zerados e refeitos; volta ao resumo com chave nova. **Troco antigo não é revalidado** (BUG-02). Expl. | parcial (roteiro.test Corrigir) | não |
+| CT-19 | Corrigir > Endereço: digitar novo / mandar localização | Volta direto ao resumo (referência é pedida de novo antes). Expl. | parcial | sim (localização) |
+| CT-20 | Corrigir > Pagamento: Dinheiro > troco; ou Pix | Volta ao resumo; troco zerado ao reescolher. Expl. | parcial | não |
+| CT-21 | Corrigir > Nome | Volta ao resumo com o novo nome. Expl. | parcial | não |
+| CT-22 | **Corrigir > Endereço > "voltar" > [Não, continuar] > [Confirmar]** | **Pedido é confirmado sem endereço e sem localização.** Ver BUG-01. Expl. | não | não |
+| CT-23 | Corrigir > Pagamento (dinheiro, troco 300) > "voltar" > responder referência | Resumo volta com "Dinheiro · sem troco" (troco perdido). Ver BUG-01. Expl. | não | não |
+| CT-24 | "voltar" duas vezes após a quantidade e escolher outro produto | O item antigo continua no pedido (fica 2 linhas). Ver BUG-20. Expl. | não | não |
+| CT-25 | "menu" no meio do Corrigir | Zera tudo (carrinho perdido). Expl. | não | não |
 
 ### 2.3 Texto em vez de botão
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-20 | No produto, digitar "gás" / "gas" / "agua" / "água" / "galão" / "20" / "13" / "45" / "p45" / "Água 10 L" | Escolhe o **primeiro** produto cujo nome contém o texto (sem acento, sem maiúscula): "gás" = Gás P13 (mesmo existindo P45); "agua" = Água 20 L; "20" = Água 20 L; "10" = Água 10 L; "45" = Gás P45. Ver OBS-06. Verificado por script. | não | não |
-| CT-21 | No produto, digitar "botijão", "oi", "quero gás", "2 gás" | Não reconhece: reapresenta a lista (sem saudação). Ver OBS-06. | parcial ("oi" só na abertura) | não |
-| CT-22 | No produto, digitar uma letra solta ("a" ou "l") | Escolhe um produto por coincidência ("a" = Gás P13; "l" = Água 20 L). Ver OBS-06. | não | não |
-| CT-23 | Quantidade digitada: "3", "  4 ", "20", "3x", "2 galões" | Aceitos (lê o número no começo do texto): 3, 4, 20, 3, 2. | parcial ("3") | não |
-| CT-24 | Quantidade inválida: "0", "21", "-1", "abc", "dois", "1,5" | "0", "21", "-1", "abc", "dois": mensagem "Me diga a quantidade em número, de 1 a 20." + botões 1/2/3 de novo, sem perder o produto. "1,5": aceita **1** (descarta ",5"). Ver OBS-07. Verificado por script. | não | não |
-| CT-25 | Em "Quer mais algum produto?", digitar "sim" / "Sim" | Volta para a lista de produtos (sem saudação). | não | não |
-| CT-26 | Mesma pergunta, digitar "nao" / "não" / "NÃO" | Segue para o endereço. (Acento é ignorado; funciona.) | não | não |
-| CT-27 | Mesma pergunta, digitar "não, continuar", "continuar", "só isso", "adicionar outro" | Não reconhece: repete a pergunta com os botões. Ver OBS-08. | não | não |
-| CT-28 | Pagamento digitado: "pix", "PIX", "dinheiro", "cartão", "cartao", "p", "d", "c" | Reconhece (começo do nome ou id). "p" = Pix, "d" = Dinheiro, "c" = Cartão. | não | não |
-| CT-29 | Pagamento digitado: "credito", "débito", "cartão de crédito", "transferência" | Nenhum é reconhecido ("cartão de crédito" não é começo de "Cartão na entrega"): repete a pergunta com os 3 botões. Ver OBS-08. | não | não |
-| CT-30 | Troco: digitar "300" | Resumo "Dinheiro · troco para 300". | sim | não |
-| CT-31 | Troco: digitar "n", "não", "nao" | Sem troco ("Dinheiro · sem troco"). | não | não |
-| CT-32 | Troco: digitar "sem troco", "nao precisa", "sim", "ok", "50" quando o total é maior | Tudo é gravado como texto e impresso como "troco para <texto>" (ex.: "troco para sem troco"). Sem validar se o valor cobre o total. Ver OBS-10. Verificado por script. | não | não |
-| CT-33 | No resumo, digitar "sim", "ok", "confirmar" (qualquer caixa) | Confirma o pedido. | parcial ("ok") | não |
-| CT-34 | No resumo, digitar "não", "nao", "isso", "pode ser" | Repete o resumo com os 3 botões (não cancela, não corrige). Ver OBS-11. | não | não |
-| CT-35 | Nome: digitar "ok" ou "sim" no pedido de nome | Aceita como nome do cliente ("ok"). Ver OBS-12. | não | não |
+| CT-30 | Produto digitado: "gás", "agua" | Mais de um produto combina: mostra só as opções (Gás P13/P45; Água 20/10) com "Falar com atendente". Expl. | sim (roteiro.test gás ambíguo) | não |
+| CT-31 | "p13", "p45", "gás p13", "Água 10 L" | Escolhe o único produto que combina | parcial | não |
+| CT-32 | "botijão", "quero um botijão de gás", "quero 2 gás e 1 água", "2 gás" | Não reconhece: repete o menu **sem dizer que não entendeu**. A config de teste não tem `apelidos`. Ver OBS-06 / BUG-13. Expl. | não | não |
+| CT-33 | "a", "l" (letra solta) | Não escolhe produto (OBS-06 parcial resolvida) | sim (roteiro.test) | não |
+| CT-34 | "2", "3" no passo do produto (cliente pensando em quantidade) | "2" escolhe Água 20 L e "3" escolhe Gás P13 (por coincidir com "13"), sem avisar; "1" mostra opções. Ver BUG-12. Expl. | não | não |
+| CT-35 | Quantidade: "3", "  4 ", "20", "3x", "2 galões", "05", "+3" | Aceitos (lê o número do começo) | parcial ("3") | não |
+| CT-36 | Quantidade: "0", "21", "dois", "abc", "0x10" | "Me diga a quantidade em número, de 1 a 20." + botões; produto mantido. "1,5" vira 1; "1e1" vira 1. Ver OBS-07. Expl. | não | não |
+| CT-37 | "Quer mais?": "sim", "não", "nao", "continuar", "só isso", "adicionar outro", "nada" | Reconhecidos | sim (roteiro.test sim/não) | não |
+| CT-38 | Pagamento digitado: "pix", "dinheiro", "cartão", "p", "d", "c" | Reconhece pelo começo do nome ou id. "credito", "débito" não reconhecem (repete a pergunta) | parcial | não |
+| CT-39 | Troco: "300", "R$ 250,00", "250 reais", "300,50" | Aceitos se maiores que o total; o texto digitado é gravado como veio | sim ("300"; roteiro.test) | não |
+| CT-40 | Troco: "n", "não", "sem troco", "não preciso", "valor certo" | Sem troco | sim (roteiro.test) | não |
+| CT-41 | Troco: "sim" | Pergunta "Para quanto é o troco?" | sim (roteiro.test) | não |
+| CT-42 | Troco menor que o total ("200" com total 220), texto sem número ("duzentos e cinquenta") | Não aceita; repete com o total na mensagem | sim (roteiro.test) | não |
+| CT-43 | Troco: "troco p/ 300", "1.000", "2 notas de 100", "220" (igual ao total) | "troco p/ 300" é aceito e vira "troco para troco p/ 300"; "1.000" é lido como 1,00 e recusado; "2 notas de 100" não reconhecido; "220" igual ao total é aceito. Ver BUG-14. Expl. | não | não |
+| CT-44 | Resumo: "sim", "ok", "confirmar", "isso", "pode ser" | Confirma. "não" abre a lista do Corrigir | sim (roteiro.test) | não |
 
 ### 2.4 Endereço, localização e referência
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-40 | Endereço "abc", "Centro", "Rua A 1" (menos de 8 caracteres) | "Preciso do endereço completo: rua, número e bairro. Ou mande a localização." Fica na mesma etapa. | sim ("abc") | não |
-| CT-41 | Endereço "Rua das Flores" (sem número), "aaaaaaaa", "corrigir" (8+ caracteres) | **Aceitos.** A regra é só "8 ou mais caracteres". Ver OBS-02. Verificado por script. | não | não |
-| CT-42 | Enviar localização pelo clipe, escolhendo "Localização atual" (sem nome) | Aceita; vai para a referência; resumo mostra "(localização enviada)"; a distribuidora recebe "(localização)" + link do Google Maps com latitude/longitude. | sim (simulada com nome "Casa") | **sim** (o formato real que a Meta manda precisa ser visto) |
-| CT-43 | Localização escolhendo um lugar com nome/endereço (ponto de interesse) | Endereço = "nome · endereço" do local. Mapa também enviado. | não | **sim** |
-| CT-44 | Enviar localização na etapa de referência, pagamento, troco, nome ou confirmação | Ignorada. Na referência ela **conta como "pular"** (texto vazio) e a localização é perdida. Nas outras, repete a pergunta. Ver OBS-01. | não | sim |
-| CT-45 | Referência: digitar "casa azul" | Guarda e mostra "Referência: casa azul" no resumo e no aviso. | sim | não |
-| CT-46 | Referência: tocar [Pular] ou digitar "pular" | Sem referência (linha não aparece). | sim | não |
-| CT-47 | Referência: digitar "não", "nao", "sim", "sem referência" | Gravado como referência literal ("Referência: não"). Ver OBS-03. Verificado por script. | não | não |
-| CT-48 | Endereço digitado e depois mandar localização (na etapa seguinte) | Ver CT-44: a localização é perdida; vale só o endereço digitado. | não | não |
+| CT-50 | Endereço "abc", "Centro" (menos de 8 caracteres) | "Preciso do endereço completo" | sim (webhook.test "abc") | não |
+| CT-51 | "Rua das Flores", "aaaaaaaa", "12345678", "oi tudo bem", "cadê meu pedido" | **Aceitos como endereço** (regra: 8+ caracteres). Ver OBS-02 / BUG-13. Expl. | não | não |
+| CT-52 | Localização "Localização atual" (sem nome) | Aceita; resumo "(localização enviada)"; equipe recebe "(localização)" + link do Google Maps | parcial (simulada com nome "Casa") | **sim** |
+| CT-53 | Localização de um lugar com nome/endereço | Endereço = "nome · endereço"; resumo mostra só o nome ("Casa"); mapa vai para a equipe | parcial | **sim** |
+| CT-54 | Localização na referência, pagamento, troco, nome ou resumo | "Não entendi" + repete a pergunta; a localização não é gravada | sim (webhook.test localização no pagamento) | sim |
+| CT-55 | Referência: "casa azul" | Guarda e mostra no resumo e no aviso | sim | não |
+| CT-56 | Referência: [Pular], "pular", "não", "nao", "nenhuma", "sem referência" | Sem referência. "-" **não** pula (é tratado como mensagem sem conteúdo: "Não entendi") | sim (roteiro.test), "-" Expl. | não |
+| CT-57 | Endereço muito longo (1.300 caracteres) | Aceito; o corpo do botão do resumo é cortado em 1024 e **perde pagamento e nome**. Ver BUG-11. Expl. | não | não |
+| CT-58 | Localização vazia/malformada (sem latitude) | Aceita como endereço vazio, sem link de mapa (a Meta sempre manda coordenadas; só para registro). Expl. | não | não |
 
 ### 2.5 Nome
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-50 | [Pode usar] com o nome do perfil do WhatsApp | Usa o nome do perfil. | sim | sim (nome real do perfil) |
-| CT-51 | Digitar outro nome ("João") | Usa o digitado. | sim | não |
-| CT-52 | Digitar 1 letra ("a") | Pede de novo (mínimo 2 caracteres). | não | não |
-| CT-53 | Perfil sem nome (a Meta não manda `profile.name`) e [Pode usar] / ou chegar à etapa | Pergunta sem botão: "Escreva o nome de quem vai receber." Se mesmo assim chegar `nome:ok` sem nome, repete a pergunta (sem travar). Verificado por script. | não | difícil (precisa de contato sem nome de perfil) |
-| CT-54 | Nome de perfil com emoji, asteriscos ou `<tags>` | Aceito. No painel os caracteres são escapados (sem risco de HTML; verificado por script). No WhatsApp, `*` e `_` podem formatar o texto. | não | sim |
+| CT-60 | [Pode usar] | Usa o nome do perfil | sim | sim (nome real) |
+| CT-61 | Digitar "João", "Zé" | Usa o digitado (mínimo 2 caracteres) | sim ("João") | não |
+| CT-62 | "ok", "sim", "pode usar" | Usa o nome do perfil, nunca vira "ok" (OBS-12 resolvida). Sem perfil: pergunta de novo | sim (roteiro.test) | difícil (contato sem nome de perfil) |
+| CT-63 | "não" | "Tudo bem. Escreva o nome..." | sim (roteiro.test) | não |
+| CT-64 | "oi", "ajuda", "horário", "cadê meu pedido" no passo do nome | Gravados como nome. Ver BUG-13. Expl. | não | não |
+| CT-65 | Emoji só ("🙂", "--") | "Não entendi" + repete a pergunta | sim (emoji solto) | não |
+| CT-66 | Nome com `*`, emoji, `<tags>` | Aceito; painel escapa o HTML; no WhatsApp `*` e `_` podem formatar | não | sim |
 
 ### 2.6 Atendente e silêncio
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-60 | Na lista, escolher "Falar com atendente" | Cliente: "Já chamei uma pessoa...". Distribuidora: "Cliente pediu atendente" com `wa.me`. Bot passa para "humano". | sim | sim |
-| CT-61 | Em modo humano, cliente escreve qualquer coisa ("alô?", "oi", "obrigado") | Bot **não responde nada** (e a sessão de 2 h é renovada). | sim ("alô?") | sim |
-| CT-62 | Em modo humano, cliente escreve "menu" | Saudação e lista; volta ao robô. | sim | sim |
-| CT-63 | Digitar "atendente", "humano" ou "pessoa" em qualquer etapa de um pedido em andamento | Mesmo efeito do CT-60 (o pedido em andamento fica guardado, mas "menu" o zera). | não | não |
-| CT-64 | Digitar "atendente" como **primeira** mensagem (sem sessão) | **Mostra o menu**, não chama atendente (a regra "sem sessão" vem antes). Cliente precisa pedir de novo. Ver OBS-13. Verificado por script. | não | não |
-| CT-65 | Em modo humano, escrever "atendente" de novo | Nova mensagem "Já chamei..." e **novo aviso** à distribuidora a cada vez. Ver OBS-13. | não | não |
-| CT-66 | Em modo humano, escrever "cancelar" | Responde "Pedido cancelado" e **sai do modo humano** (o robô volta a falar). Ver OBS-13. | não | não |
-| CT-67 | Cliente em modo humano some por mais de 2 h e volta a escrever | A sessão expirou: o robô volta e mostra o menu com saudação no meio da conversa com a pessoa. Ver OBS-13. | não | não (precisa esperar 2 h) |
+| CT-70 | Lista > "Falar com atendente" | Cliente: "Já chamei uma pessoa..."; equipe: "Cliente pediu atendente" com `wa.me`; bot em silêncio | sim (webhook.test) | sim |
+| CT-71 | Em modo humano: "oi", "obrigado", áudio | Silêncio (e a sessão de 2 h é renovada) | sim | sim |
+| CT-72 | Em modo humano: "menu" | Saudação e lista | sim | sim |
+| CT-73 | "atendente", "humano", "pessoa", "falar com o atendente" em qualquer etapa | Vira modo humano; o carrinho fica guardado (só "menu" o zera) | sim (webhook.test 1ª msg e menu); etapas Expl. | não |
+| CT-74 | "atendente" como 1ª mensagem | Chama o atendente (OBS-13a resolvida) | sim (webhook.test) | não |
+| CT-75 | "atendente" de novo em menos de 10 min | "Já avisei a equipe há pouco"; equipe não é avisada de novo (OBS-13b resolvida); depois de 10 min avisa de novo | sim (roteiro.test) | não |
+| CT-76 | Modo humano e 2 h sem mensagem do cliente | Sessão expira: o robô volta com o menu **no meio da conversa com a pessoa**. Ver OBS-13d. Expl. | não | não (esperar 2 h) |
+| CT-77 | Equipe sem número configurado (`EQUIPE_WA` vazia) e cliente pede atendente ou confirma pedido | Cliente é informado normalmente; **ninguém na equipe é avisado, sem log e sem contador no painel**. Ver BUG-03. Expl. | não | não |
 
 ### 2.7 Sessão, repetição, remetente e tipos de mensagem
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-70 | Meio do pedido, esperar mais de 2 h, tocar num botão antigo (ou escrever qualquer coisa) | Sessão expirada no Redis: o robô mostra a saudação + lista, como se fosse nova conversa. **Sem aviso** de que o pedido anterior foi perdido. Ver OBS-15. Como testar: ver seção 5, passo de expiração. Verificado por script (`sessão = nula`). | não (a memória local não expira) | **sim** (Redis real) |
-| CT-71 | Depois de confirmar um pedido, o cliente escreve "obrigado" ou "cadê meu pedido?" | Mostra a saudação e a lista (como "novo pedido"). Não responde sobre o pedido. Ver OBS-17. Verificado por script. | não | não |
-| CT-72 | Mesma mensagem entregue duas vezes pela Meta (mesmo `id`) | Segunda é ignorada (chave `m:<id>` por 24 h). | sim | não (não dá para forçar a Meta a reenviar) |
-| CT-73 | Cliente digita duas vezes o mesmo texto (ids diferentes) | Processa as duas (são mensagens diferentes). Ex.: "2" duas vezes na quantidade: a 2ª já cai na etapa seguinte. | não | sim |
-| CT-74 | Mensagem do número configurado em `DISTRIBUIDORA_WA` | Ignorada (nenhuma resposta). O id é registrado. | sim | **sim** (ver OBS-18 sobre o formato do número) |
-| CT-75 | Mensagem de um segundo número também listado em `DISTRIBUIDORA_WA` (separados por vírgula, aceita espaços, traços e parênteses) | Ignorada igualmente; o aviso de novo pedido vai para **os dois** números. Verificado por script. | não | **sim** |
-| CT-76 | Falha ao avisar um dos números da distribuidora (ex.: número fora da lista de destinatários) | Erro registrado no log da Vercel; o outro número recebe; o cliente não percebe nada. | não | sim |
-| CT-77 | Atualização de status de entrega da Meta (`statuses`: enviada, entregue, lida) | Ignorada ("sem mensagem"); responde 200. | não (o código existe, o script não envia) | sim (acontece sozinho) |
-| CT-78 | Cliente manda **áudio**, **imagem**, **vídeo**, **documento**, **figurinha**, **contato**, **reação (emoji)** em cada etapa | Todos viram "texto vazio" e **não há resposta de "tipo não suportado"**. Efeito por etapa: ver a tabela 2.8 e OBS-01. Verificado por script. | não | sim (áudio, imagem, figurinha, reação) |
-| CT-79 | Mensagem do cliente com mais de uma mensagem no mesmo envio da Meta (lote) | Só a **primeira** é processada. Verificado por script. Ver OBS-19. | não | não (depende da Meta) |
+| CT-80 | Esperar mais de 2 h no meio do pedido e escrever/tocar botão antigo | Aviso "Seu pedido anterior expirou" (uma vez) e saudação nova (OBS-15 resolvida) | parcial (roteiro.test simula a expiração apagando a sessão) | **sim** (Redis real) |
+| CT-81 | Depois do pedido: "obrigado", "cadê meu pedido?", "quanto tempo demora?" | Reabre o menu/saudação; não responde sobre o pedido. Ver OBS-17. Expl. | sim (reação ignorada, webhook.test) | não |
+| CT-82 | Mesma mensagem entregue duas vezes (mesmo `id`) | A segunda é ignorada | sim | não |
+| CT-83 | Cliente digita o mesmo texto 2 vezes (ids diferentes) | Processa as duas | não | sim |
+| CT-84 | Mensagem do número da equipe (`EQUIPE_WA`/`DISTRIBUIDORA_WA`) | Ignorada, sem resposta | sim | **sim** (formato do número, OBS-18) |
+| CT-85 | Dois números na equipe (vírgula, espaços, traços, `+`) | Os dois são ignorados como clientes e os dois recebem o aviso | parcial | **sim** |
+| CT-86 | Áudio, imagem, vídeo, documento, figurinha, contato, reação em cada etapa | "Não entendi essa mensagem. Por favor, escreva ou toque nos botões." + repete a pergunta, sessão igual. Reação depois do pedido: silêncio. Em modo humano: silêncio. Como 1ª mensagem: aviso de privacidade (reação) ou "Não entendi" + menu (áudio). (OBS-01 resolvida) | sim (webhook.test, 9 etapas + 6 tipos) | sim (áudio, foto, figurinha, reação reais) |
+| CT-87 | Lote com várias mensagens do cliente num único envio | Todas processadas, na ordem (OBS-19 resolvida) | sim (clientes.test) | não (depende da Meta) |
+| CT-88 | Mensagem sem `from` (só BSUID/username) | Ignorada com log sem dado pessoal; com `wa_id` usa o `wa_id` | sim | não |
+| CT-89 | Item de lista antigo tocado nas etapas "quantidade" ou "mais algum" | Ignorado: repete a pergunta (na quantidade diz "Me diga a quantidade em número" antes). Ver BUG-19. Expl. | não | sim |
 
-### 2.8 Efeito de mensagem sem texto (áudio, imagem, figurinha, reação) por etapa
+### 2.8 Confirmação dupla e falhas de envio
 
-Resultado do código atual (verificado por script), para o cliente enviar nesse ponto:
-
-| Etapa em que o cliente está | O que acontece |
-|---|---|
-| Produto | Repete a lista (sem saudação). |
-| Quantidade | "Me diga a quantidade em número, de 1 a 20." + botões. |
-| Mais algum produto | Repete a pergunta. |
-| Endereço | "Preciso do endereço completo". (Áudio com o endereço é perdido.) |
-| **Referência** | **Pula a referência** e já pergunta o pagamento. |
-| **Pagamento** | **Escolhe Pix sozinho** (texto vazio "começa com" qualquer nome) e passa ao nome. |
-| **Troco** | **Grava "sem troco"** e passa ao nome. |
-| Nome | Repete a pergunta do nome. |
-| Confirmar | Repete o resumo. |
-| Humano | Silêncio. |
-| Fim / sem sessão | Saudação e lista. |
-
-Isso inclui a **reação com emoji** a uma mensagem do bot (a Meta envia como mensagem do tipo `reaction`): um 👍 na pergunta de pagamento escolhe Pix. Ver OBS-01.
-
-### 2.9 Confirmação dupla
-
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-80 | No resumo, tocar [Confirmar], esperar a resposta, tocar [Confirmar] de novo (botão antigo) | 1 pedido. O 2º toque cai na sessão "fim" e mostra a saudação/lista. Verificado por script. | não | sim |
-| CT-81 | Tocar [Confirmar] duas vezes muito rápido (as duas chegam quase juntas) | Rodando as duas ao mesmo tempo, o script **criou 2 pedidos** (dois "recebido" ao cliente e dois avisos por número). Não há trava: o pedido é criado antes de a sessão ser gravada. Na Vercel real a corrida depende do tempo; é preciso tentar no celular. Ver OBS-20. | não | **sim** (tentar tocar 2 vezes seguidas) |
-| CT-82 | Falha no envio da confirmação ao cliente (token vencido, rede) logo após criar o pedido | O pedido já existe no Redis e no painel, mas o cliente não recebe a confirmação, a distribuidora **não** é avisada pelo WhatsApp e a sessão **não** é fechada (o cliente pode confirmar de novo e duplicar). Pelo código (`processar`): `novoPedido` > `enviar` ao cliente > aviso. Ver OBS-20. | não | sim (invalidando o token de propósito, só em ambiente de teste) |
+| CT-90 | [Confirmar] e depois o botão antigo de novo | 1 pedido; o 2º toque mostra o menu | sim (webhook.test) | sim |
+| CT-91 | [Confirmar] 2-3 vezes ao mesmo tempo | 1 pedido (trava + chave de idempotência); os outros ficam sem resposta, com log `confirmacao_simultanea`. Expl. (3 simultâneos) | sim (webhook.test) | **sim** (toque duplo rápido) |
+| CT-92 | Falha no envio da confirmação ao cliente | Pedido gravado, sessão fechada, não dá para duplicar; equipe ainda é avisada | sim (webhook.test) | sim (token inválido só em teste) |
+| CT-93 | Redis falha no meio do processamento (1 comando) | **A mensagem é perdida sem resposta e o reenvio da Meta com o mesmo id é ignorado** (id já marcado). Ver BUG-07. Expl. | não | não |
 
-### 2.10 Painel e webhook
+### 2.9 Horário, pedido agendado, fuso (novos)
 
-| Nº | Entrada | Resultado esperado | Auto | Celular |
+Relógio de teste: Fortaleza = UTC-3. Todos verificados por script (Expl.), além do automático indicado.
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
 |---|---|---|---|---|
-| CT-90 | Abrir `/painel` sem senha | 401, pede senha. | sim | não |
-| CT-91 | Abrir `/painel` com a senha certa (usuário pode ser qualquer um) | Lista os pedidos de hoje (fuso Fortaleza), mais novos primeiro, atualiza sozinho a cada 20 s. | sim | sim (ver no celular) |
-| CT-92 | Senha errada | 401. | não | não |
-| CT-93 | Senha que contém ":" (ex.: `ab:cd`) | **Nunca entra** (o código corta a senha no primeiro ":"). Evite ":" na senha de `PAINEL_SENHA`. Ver OBS-21. Verificado por script. | não | não |
-| CT-94 | `PAINEL_SENHA` não configurada na Vercel | Painel sempre 401 (fecha por padrão). | não | não |
-| CT-95 | Painel: [Saiu para entrega] num pedido Novo | Status vira "Saiu para entrega" (borda azul); aparece [Entregue]. | sim (por POST) | sim |
-| CT-96 | Painel: [Entregue] num pedido que saiu | Vira "Entregue" (esmaecido), sem botões. | não | sim |
-| CT-97 | Painel: [Cancelar] num pedido Novo ou Saiu | Vira "Cancelado". O **cliente não é avisado** (nenhum dos status avisa o cliente). Ver OBS-16. | não | não |
-| CT-98 | Painel: dia anterior, abrindo `/painel?dia=2026-11-30` | Lista os pedidos daquele dia (ou "Nenhum pedido ainda hoje."). `?dia=abc` (inválido) mostra o dia de hoje. **Não há botão/link para trocar de dia na tela**, só pela barra de endereço. Ver OBS-22. Verificado por script. | não | não |
-| CT-99 | Mudar status estando em outro dia (`?dia=...`) | Depois do POST volta para o mesmo dia (`/painel?dia=...`). | não | não |
-| CT-100 | Pedido feito às 23:50 (Fortaleza) | Aparece no painel do dia certo (o dia é calculado em UTC-3). Teste perto da meia-noite, ou por relógio. | não | sim |
-| CT-101 | Nome/endereço do cliente com `<`, `>`, aspas | Aparecem como texto no painel (escapados). | não | não |
-| CT-102 | Webhook: `GET` de verificação com token certo / errado / `VERIFY_TOKEN` não configurada | 200 com o desafio / 403 / 403. | sim (2 primeiros) | sim (botão "Verificar" da Meta) |
-| CT-103 | Webhook: `POST` com `APP_SECRET` configurado e assinatura correta / errada / ausente | 200 / 401 / 401. Verificado por script. | não | sim (assinatura real da Meta) |
-| CT-104 | Webhook: `POST` sem `APP_SECRET` configurado | **Aceita qualquer envio**, assinado ou não. Ver OBS-23. | sim (o script não define `APP_SECRET`) | não |
-| CT-105 | Corpo inválido (não é JSON) | 400. | não | não |
+| CT-100 | "oi" com a loja aberta (qua 10:00) | Saudação normal; pedido sem `agendado` | sim (horario.test) | sim |
+| CT-101 | "oi" fechado (qua 22:00) | Menu com aviso "Estamos fechados agora. Abrimos amanhã às 07:00. Você pode pedir agora..."; confirmação diz "será entregue a partir das 07:00 (amanhã)"; aviso da equipe com "AGENDADO" | sim (horario.test) | sim |
+| CT-102 | Sábado 20:30 | Abre domingo: "08:00 (amanhã)" | sim (situacao) + Expl. | não |
+| CT-103 | Domingo 07:30 | "a partir das 08:00" (hoje, sem "(amanhã)") | Expl. | não |
+| CT-104 | Domingo 12:00 (hora exata do fechamento) | Fechado; próxima abertura segunda 07:00 "(amanhã)" | sim (situacao, "20:00 já é fechado") + Expl. | não |
+| CT-105 | Domingo 23:50 e segunda 00:10 | 23:50 = "07:00 (amanhã)"; 00:10 = "07:00" (hoje). O dia do pedido muda à meia-noite local (e não à meia-noite UTC) | Expl. | sim (testar de verdade perto da meia-noite) |
+| CT-106 | Pedido agendado feito no sábado à noite | Fica no **painel de sábado**, não no de domingo. Quem abre o painel de "hoje" no domingo às 08:00 não vê o pedido. Ver BUG-04. Expl. | não | não |
+| CT-107 | Loja aberta ao começar o pedido e fecha antes do [Confirmar] | `aceitarAgendado: true`: pedido registrado como agendado e a mensagem diz que estamos fechados. `false`: "Fechamos enquanto você montava o pedido, ele não foi registrado" | sim (horario.test, caso false) + Expl. | não |
+| CT-108 | Pedido começou fechado e o [Confirmar] foi dado já aberto | Sem `agendado`, "Previsão de entrega: 30 a 50 minutos" | Expl. | não |
+| CT-109 | `aceitarAgendado: false`, fechado: 1ª mensagem | Só avisa que está fechado e quando abre; o aviso de privacidade vem junto na 1ª vez; não abre sessão | sim (horario.test) | não |
+| CT-110 | `aceitarAgendado: false`, cliente com pedido em andamento, loja fecha, cliente escreve "menu" | Recebe "estamos fechados" mas a **sessão antiga continua**; se seguir digitando, só descobre no [Confirmar]. Ver BUG-17. Expl. | não | não |
+| CT-111 | `horario.semana: {}` (config sem nenhum dia) | Config é aceita; o bot fica sempre fechado e escreve "Abrimos  às ." Ver BUG-15. Expl. | não | não |
+| CT-112 | Faixas duplas no dia (08-12 e 14-24) e faixa 00:00-02:00 no dia seguinte | `situacao()` correta nos limites (14:30 aberto; 02:00 fechado) | Expl. | não |
+| CT-113 | Pedido agendado: "Saiu para entrega" no dia seguinte, mais de 24 h depois da última mensagem do cliente | O aviso ao cliente é texto livre e a Meta pode recusar fora da janela de 24 h; só vai para o log [A CONFIRMAR em developers.facebook.com]. Ver OBS-28. | não | **sim** |
 
-## 3. Observações do código atual (comportamento duvidoso)
+### 2.10 Aviso de privacidade e "apagar meus dados" (novos, LGPD)
 
-Ordem de gravidade aproximada. Nenhuma foi corrigida; são sugestões para o `dev-bots`.
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-120 | 1ª mensagem de um contato novo ("oi") | Aviso 🔒 no corpo do menu (nome, telefone, endereço e pedido por até 90 dias; como apagar) | sim (lgpd.test) | **sim** (ver se cabe e se lê bem no celular) |
+| CT-121 | 2ª mensagem do mesmo contato | Sem aviso | sim | sim |
+| CT-122 | 1ª mensagem é áudio/reação | Reação: só o aviso de privacidade. Áudio: "Não entendi" + menu com o aviso. O aviso não se repete depois. Expl. | não | não |
+| CT-123 | `privacidade.contato` e `link` preenchidos na config | "...ou fale com X. Política: link" | sim (lgpd.test) | não |
+| CT-124 | "apagar meus dados" (qualquer etapa; também como 1ª mensagem) | Pergunta [Sim, apagar]/[Não] | sim (lgpd.test) | sim |
+| CT-125 | [Sim, apagar] (ou "sim", "apagar") | Apaga sessão e marcas; anonimiza os pedidos do contato (nome, telefone, endereço, referência, mapa, troco); mensagem "Pronto: ... N pedido(s)". Mensagem seguinte começa do zero, com o aviso de privacidade de novo. Pedidos de outro contato não mudam. Painel mostra "Dados pessoais apagados a pedido do cliente". | sim (lgpd.test) | sim |
+| CT-126 | [Não] ou "não" | "Certo, nada foi apagado" | sim (lgpd.test) | não |
+| CT-127 | Frases: "quero apagar meus dados pessoais", "apague meus dados", "remover meus dados" | Reconhecidas. **Não** reconhecidas: "Apagar meus dados!", "apagar meus dados." (com ponto/exclamação), "excluir minha conta", "LGPD: apagar dados", "esqueça meus dados". Ver BUG-05. Expl. | parcial | sim |
+| CT-128 | Pedido ainda "Novo" ou "Saiu" e o cliente apaga os dados | Pedido fica sem endereço e telefone; a equipe não é avisada. Ver BUG-06. Expl. | não | não |
+| CT-129 | Apagar no meio de um pedido e responder [Não] | O carrinho em andamento é perdido (sessão vira "fim"). Ver BUG-18. Expl. | não | não |
+| CT-130 | Retenção: pedido guarda `retencaoDias` desde a criação (mudar status não renova); sessão 2 h; ids de mensagem 7 dias | Conferido nos TTLs | sim (lgpd.test) | sim (conferir TTL no Upstash) |
 
-| Nº | Observação | Sugestão |
+### 2.11 Aviso à equipe por modelo fora da janela de 24 h (novos)
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-140 | Novo pedido com a equipe dentro da janela | Texto livre com os dados do pedido | sim (avisos.test) | **sim** |
+| CT-141 | Novo pedido com a janela fechada (equipe não escreveu ao bot nas últimas 24 h) | Meta recusa o texto (na hora ou por status `failed`); o bot envia o modelo `aviso_novo_pedido` com 4 parâmetros (nº, nome, total, link do painel), uma vez só | sim (avisos.test, simulado) | **sim** (depende do modelo aprovado) |
+| CT-142 | Modelo ausente (`modeloAviso: null`) ou recusado | Só log e contador "Avisos à equipe que falharam neste dia" no painel | sim (avisos.test) | sim |
+| CT-143 | Pedido de atendente com a janela fechada | Não usa o modelo de pedido; só conta a falha | sim (avisos.test) | sim |
+| CT-144 | Status `failed` de mensagem comum / `delivered` | `failed` só conta; `delivered` ignorado; nunca manda modelo a quem não é da equipe | sim (avisos.test) | sim (acontece sozinho) |
+| CT-145 | Modelo no celular: texto exato aprovado, link do painel clicável, nome com acento e emoji | Parâmetros sem quebra de linha; link `.../painel/<slug>` | não | **sim** |
+
+### 2.12 Painel por cliente, senha, limite (novos)
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-150 | `/painel/<slug>` sem senha / senha errada / senha de outro cliente | 401 (e a senha de um cliente não abre o painel do outro) | sim (painel.test, clientes.test) | não |
+| CT-151 | `/painel/<slug>` com a senha certa (qualquer usuário) | Lista os pedidos do dia (fuso do cliente), mais novos primeiro, recarrega a cada 60 s; mostra total do dia (sem cancelados), contagem por status e "Avisos à equipe que falharam" | sim | sim |
+| CT-152 | `/painel` sem slug | Redireciona para o cliente padrão (o primeiro de `clientes/index.js`); POST nele = 404 | sim (clientes.test) | não |
+| CT-153 | Slug inexistente em minúscula | 404. Com maiúscula ou "_" (`/painel/Distribuidora-Teste`) **redireciona para o painel do cliente padrão** (pede a senha de outro cliente). Ver BUG-16. Expl. | parcial | não |
+| CT-154 | Senha com ":" | Funciona (usa tudo depois do 1º ":") (OBS-21 resolvida) | sim | não |
+| CT-155 | 10 senhas erradas do mesmo IP | 429 por 15 min; outro IP continua. **Mesmo a senha certa recebe 429 do IP bloqueado** (risco numa rede compartilhada). O 1º acesso sem senha não conta. Senha certa antes do limite zera o contador. | sim (painel.test) + Expl. | não (precisa deploy; ver o IP real que a Vercel passa em `x-forwarded-for` [A CONFIRMAR]) |
+| CT-156 | [Saiu para entrega], [Entregue], [Cancelar] | Mudança só nos saltos permitidos (novo>saiu/cancelado, saiu>entregue/cancelado); "Saiu" e "Entregue" **avisam o cliente** no WhatsApp (falha só vai para o log); "Cancelar" não avisa; pedido anonimizado não envia nada | sim (painel.test) | **sim** |
+| CT-157 | POST sem token CSRF, token errado, outra origem ou `sec-fetch-site: cross-site` | 403 e nada muda | sim (painel.test) | não |
+| CT-158 | Navegação: "← dia anterior", "hoje", "próximo dia →" (não aparece em hoje/futuro); `?dia=` com texto inválido | Mostra o dia pedido; texto inválido mostra hoje. **`?dia=2026-13-45` (formato certo, data impossível) dá erro 500.** Ver BUG-10. Expl. | sim (painel.test) + Expl. | não |
+| CT-159 | Pedido feito às 23:50 Fortaleza (02:50Z do dia seguinte) | Fica no painel do dia local | Expl. | sim |
+| CT-160 | Preço do produto muda na config depois de pedidos já feitos | **O painel recalcula cada linha com o preço novo** (linha R$ 260,00 num pedido de total R$ 220,00); produto removido aparece com R$ 0,00. Ver BUG-08. Expl. | não | não |
+| CT-161 | Nome/endereço com `<`, `>`, aspas | Escapados no painel | sim (painel.test, nome escapado) | não |
+| CT-162 | `/painel/<slug>` na Vercel com `?dia=` (rewrite `/painel/:slug` para `/api/painel?c=:slug`) | Query string preservada e POST do formulário funciona | não | **sim** (só no deploy) |
+
+### 2.13 Multi-cliente e isolamento (novos)
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-170 | Mesmo contato escreve para os números de dois clientes | Sessões, pedidos, numeração (#1 em cada), painel e privacidade separados (prefixo `t:<slug>:`) | sim (clientes.test); Expl. (sessão no B não aparece no A) | **sim** (2 números de teste) |
+| CT-171 | Mensagem para `phone_number_id` desconhecido, vazio ou de cliente `ativo: false` | Sem resposta; log sem dado pessoal | sim (clientes.test) | não |
+| CT-172 | Mesmo `phone_number_id` em dois clientes | Nenhum atende (log de erro) | sim (clientes.test) | não |
+| CT-173 | Nome novo da variável vs. nome antigo (`WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`) | O novo tem prioridade; o antigo vale só para `distribuidora-teste` | sim (clientes.test) | não |
+| CT-174 | Equipe do cliente A escreve ao número do cliente B | Tratada como cliente comum em B (a lista de equipe é por cliente). Expl. | não | não |
+| CT-175 | Cliente B sem `WA_TOKEN__B` | Usa o `WHATSAPP_TOKEN` geral (token de outro cliente/da conta). Funciona na mesma conta Meta; ver OBS-26. Expl. | não | **sim** |
+| CT-176 | Textos do cliente (`textos`) e nome (`{loja}`) | Saudação, fechado, privacidade e status usam os textos e o nome do cliente | parcial (lgpd.test sobrescrita) | sim |
+
+### 2.14 Cliente novo com `npm run novo-cliente` (novos)
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-180 | `npm run novo-cliente -- pizzaria-centro "Pizzaria Centro"` | Cria `clientes/pizzaria-centro/config.js` e registra no `index.js`; config passa em `validarCliente`; imprime as variáveis da Vercel a criar | sim (novo-cliente.test); Expl. (cópia do repo no scratchpad) | não |
+| CT-181 | Slug repetido, com maiúscula, "_", começando em "_" ou "-", 1 letra | Recusado com mensagem | parcial; Expl. | não |
+| CT-182 | Slug "a--b", "ok" | Aceitos (não há regra contra "--" ou nomes sem sentido) | Expl. | não |
+| CT-183 | Cliente criado e deploy feito **sem** criar as variáveis da Vercel | Fica inerte: nenhuma mensagem chega a ele; `/painel/<slug>` pede senha e dá 401 | Expl. | **sim** |
+| CT-184 | Cliente criado, `WA_PHONE_ID__SLUG` definida, mas a config ainda tem "Produto exemplo 1/2" (R$ 10/20) e `ativo: true` | O bot atende com os produtos de exemplo. Ver OBS-27. | não | não |
+| CT-185 | Conferir no `config.js` novo: produtos, preços, horário, taxa, pagamentos, previsão, `apelidos`, privacidade | Preenchidos com os dados reais; `npm test` verde; senha do painel 20+ caracteres (**não validada pelo código**) | parcial | sim |
+| CT-186 | `ativo: false` | Bot em silêncio com o número (só log) | sim (clientes.test) | não |
+
+### 2.15 Webhook e segurança
+
+| Nº | Entrada | Resultado esperado | Auto | Cel. |
+|---|---|---|---|---|
+| CT-190 | `GET` de verificação: token certo / errado / `VERIFY_TOKEN` ausente | 200 com o desafio / 403 / 403 | sim (webhook.test) | sim (botão "Verificar" da Meta) |
+| CT-191 | `POST` sem `APP_SECRET` configurado | **503** e nada é processado (OBS-23 resolvida) | sim (webhook.test) | não |
+| CT-192 | `POST` com assinatura ausente / inválida / válida | 401 / 401 / 200 | sim (webhook.test) | sim (assinatura real da Meta) |
+| CT-193 | Corpo que não é JSON (assinado) | 400 | não | não |
+| CT-194 | Versão da Graph API: padrão v25.0; `WHATSAPP_API_VERSION` troca | URL de envio com a versão certa | sim (webhook.test) | sim |
+| CT-195 | Logs da Vercel durante o teste inteiro | Nenhum telefone, nome, endereço, texto do cliente, token ou chave Pix; só `cliente` (slug), códigos e contagens | não (código revisado: `lib/log.js` e chamadas) | **sim** (ler os logs reais) |
+
+## 3. Resultado das conversas exploratórias (2026-12-01)
+
+Scripts descartáveis em `/tmp/claude-0/-home-user-bravo-bots-whatsapp/a07c7ba9-695f-5e1c-b0f9-7febb186de26/scratchpad/` (`a.mjs` a `k.mjs`, `nc/`), importando `test/ajuda.mjs`. Nada foi alterado no repositório. Foram cobertos: 9 etapas x 9 comandos globais (menu, atendente, voltar, cancelar, oi, ajuda, horário, preço, "cadê meu pedido"), troco (8 formas), quantidade (12 formas), produto digitado (7 formas), horário (6 horários limite e 5 situações de config), Corrigir por parte e Corrigir + voltar, pós-pedido, duplicação (3 [Confirmar] simultâneos: 1 pedido, **ok**), privacidade, apagar dados (8 frases), áudio/emoji, falha de Redis, equipe vazia, taxa, centavos, preço alterado, painel (dia inválido, limite de senha, slug), cliente novo e dois clientes. O que passou sem problema: um pedido por [Confirmar] mesmo com 3 simultâneos; pedido às 23:50 vai para o dia local; comandos "menu", "cancelar" e "voltar" funcionam em todas as 9 etapas; "atendente" funciona em todas; nenhum texto de comando é gravado como endereço/nome/referência (exceto frases livres); isolamento entre dois clientes; painel escapa HTML; slugs inválidos são recusados pelo `novo-cliente`.
+
+## 4. BUGs encontrados
+
+Gravidade: **bloqueia** = não liberar à distribuidora real antes de corrigir; **importante** = corrigir antes de depender do bot no dia a dia (ou aceitar por escrito); **menor** = pode ir depois. Não houve alteração de código.
+
+| Id | Gravidade | Resumo |
 |---|---|---|
-| OBS-01 | **Mensagem sem texto vira ação silenciosa.** Áudio, imagem, figurinha e reação (emoji) chegam com texto vazio. Na referência pulam a etapa; no pagamento **escolhem Pix** (`startsWith("")` é verdadeiro); no troco gravam "sem troco". Em nenhuma etapa o cliente recebe "só entendo texto e botões". Um 👍 na pergunta de pagamento muda o pedido. | Em `passo`, se não há texto, escolha nem localização, responder "Não consegui entender esse tipo de mensagem. Pode escrever ou tocar nos botões?" e repetir a pergunta atual. Ignorar `reaction`. Exigir `t` não vazio na busca por pagamento. |
-| OBS-02 | **Endereço aceita qualquer coisa com 8+ caracteres** ("aaaaaaaa", "corrigir", "Rua das Flores" sem número). | Exigir ao menos um dígito ou "s/n" e duas palavras; ou perguntar "tem número?" quando faltar. |
-| OBS-03 | **Referência**: "não", "nao", "sim", "sem referência" são gravados como referência. | Tratar "não/nao/nenhuma/sem/pular/-" como pular. |
-| OBS-04 | **Não há "voltar"**. "Corrigir" só existe no resumo e **apaga o pedido inteiro**. "voltar" digitado vira nome, referência ou troco. | Comando "voltar" que retorna uma etapa; "Corrigir" com opções (itens / endereço / pagamento / nome). |
-| OBS-05 | **Cancelar só com a palavra exata** "cancelar". "cancela", "quero cancelar" são gravados como endereço/nome/referência. | Aceitar `cancel*` e frases curtas com "cancelar"; ou aceitar na etapa de texto livre só se o texto for curto. |
-| OBS-06 | **Produto por nome é por "contém"**: "gás" escolhe P13 mesmo havendo P45; "a" escolhe Gás P13; "botijão", "quero gás", "2 gás" não reconhecem. | Se mais de um produto combina, mostrar só esses para escolher; criar apelidos (botijão, P13, galão); exigir 3+ letras. |
-| OBS-07 | **Quantidade**: "1,5" vira 1; "2 galões" vira 2 (bom); "dois", "duas" não reconhecem. | Rejeitar decimal; aceitar números por extenso de 1 a 10 (opcional). |
-| OBS-08 | **"Mais algum produto?"** não reconhece "não, continuar", "continuar", "só isso", "adicionar outro". | Aceitar palavras-chave (continuar, só isso, nada, mais, outro). |
-| OBS-09 | **Mesmo produto duas vezes substitui a quantidade** e muda a ordem, sem avisar. O cliente que quis "mais 1" fica com 1. | Avisar "Atualizei Gás P13 para 1 (antes 2)" ou somar com pergunta. |
-| OBS-10 | **Troco** aceita qualquer texto e imprime "troco para <texto>" ("troco para sem troco"). Não confere se o valor cobre o total. | Aceitar só número; se menor que o total, pedir de novo; tratar "sem troco/nao precisa" como sem troco. |
-| OBS-11 | **No resumo**, "não", "isso", "pode ser" repetem o resumo sem sair do loop. | "não" = Corrigir; "isso", "pode ser", "pode" = confirmar. |
-| OBS-12 | **Nome** aceita "ok", "sim" (quem digita "ok" ao ver o botão [Pode usar] vira cliente "ok"). | Rejeitar "ok/sim/não" como nome e repetir a pergunta. |
-| OBS-13 | **Atendente**: (a) como 1ª mensagem (sem sessão) mostra o menu em vez de chamar; (b) "atendente" repetido avisa a distribuidora de novo todas as vezes; (c) "cancelar" tira o cliente do modo humano; (d) o modo humano expira em 2 h sem mensagem do cliente, e o robô volta a falar no meio da conversa com a pessoa. | Tratar "atendente" antes da regra de sem-sessão; avisar a distribuidora uma vez por conversa; o modo humano só sai com "menu"; ou prazo maior. |
-| OBS-14 | **Pix sem chave** (`PIX_CHAVE` vazia): o cliente escolhe Pix e não recebe a chave; ninguém avisa. | Se não há chave, mostrar "Pix na entrega" ou não oferecer Pix. Conferir a variável antes do teste. |
-| OBS-15 | **Sessão expirada**: o cliente que volta depois de 2 h vê a saudação sem saber que perdeu o pedido. | Mensagem "Faz um tempo que não falamos, vamos começar um novo pedido" quando o botão tocado não pertence à etapa. |
-| OBS-16 | **Painel não avisa o cliente** ao mudar o status (saiu para entrega, entregue, cancelado). O cliente que pede cancelamento só vê status no painel. | Roadmap: mensagem ao cliente no "Saiu para entrega". Fora do prazo de 24 h da Meta exige modelo aprovado [A CONFIRMAR custo]. |
-| OBS-17 | **Pós-pedido**: qualquer mensagem ("obrigado", "cadê meu pedido?") reabre o menu. | Reconhecer "obrigado" e perguntas de status; no mínimo responder "Seu pedido #N está <status>". |
-| OBS-18 | **Aviso à distribuidora por texto livre só funciona se a conversa estiver aberta**: a Meta só permite mensagem livre dentro de 24 h da última mensagem recebida do número [A CONFIRMAR em developers.facebook.com]. Se a distribuidora não escrever para o bot no dia, o aviso de pedido falha e fica só no log; o cliente é avisado normalmente. Também, `DISTRIBUIDORA_WA` precisa estar no mesmo formato do número que a Meta envia em `from` (só dígitos com 55; números do Brasil podem vir com ou sem o 9 [A CONFIRMAR]); se diferir, o bot responde à distribuidora como se fosse cliente. | Instruir a distribuidora a mandar "oi" ao bot todo dia (ou usar o painel); modelo de mensagem aprovado (ponto 3 de `docs/arquitetura.md`). No teste, anotar o `from` que aparece nos logs e usar exatamente esse valor. |
-| OBS-19 | **Só a primeira mensagem** do envio da Meta é processada (`messages[0]`). | Percorrer todas as mensagens do lote. [A CONFIRMAR] se a Meta agrupa mensagens. |
-| OBS-20 | **Pedido duplicado**: sem trava. (a) Dois toques simultâneos em [Confirmar] criaram 2 pedidos no script. (b) Se o envio da confirmação ao cliente falha, o pedido já foi gravado mas a sessão não é fechada. Em ambos o `primeiraVez` não ajuda (ids diferentes ou id já consumido). Também: se qualquer erro acontece depois de `primeiraVez`, a Meta não reenvia (o código responde 200) e a mensagem é perdida. | Trava por cliente no Redis (`SET NX`) durante o processamento; gravar a sessão "fim" antes de enviar; guardar o `id` do pedido na sessão. |
-| OBS-21 | **Senha do painel com ":"** nunca funciona. Sem limite de tentativas, comparação comum. | Usar `indexOf(":")`; senha longa e sem ":" por enquanto. |
-| OBS-22 | **Painel não tem navegação de dia** (o CSS de `nav` existe, o HTML não). Também mostra "pix/dinheiro/cartao" cru, e permite pelo POST qualquer salto de status (novo > entregue). Sem busca por número de pedido. | Links "dia anterior / próximo"; rótulos amigáveis. |
-| OBS-23 | **`APP_SECRET` opcional**: sem ela, qualquer um que descubra a URL envia mensagens falsas e cria pedidos. | Tornar obrigatória em produção; checar no critério de pronto. |
-| OBS-24 | **Dados pessoais**: pedido (telefone, nome, endereço) fica 90 dias no Redis; sessão 2 h; ids de mensagem 24 h. | Confirmar com a frente de segurança se 90 dias atende a regra de coletar o mínimo; a distribuidora precisa saber (LGPD). |
-| OBS-25 | **Contador de pedidos é global** (`pedido:seq`, nunca zera por dia). O primeiro pedido real da distribuidora não será "#1" se houver pedidos de teste antes. | Zerar/limpar o Redis antes da virada para produção (com OK do Thiago). |
+| BUG-01 | **bloqueia** | Corrigir > Endereço > "voltar" > [Não, continuar] > [Confirmar] confirma o pedido sem endereço nem localização |
+| BUG-02 | importante | Troco não é revalidado depois de Corrigir > Produtos (troco R$ 300 para total R$ 2.100) |
+| BUG-03 | importante | Equipe sem número: cliente é informado, ninguém é avisado, sem log nem contador |
+| BUG-04 | importante | Pedido agendado de sábado à noite fica no painel de sábado, não no de domingo |
+| BUG-05 | importante | "apagar meus dados" com ponto/exclamação ou outras frases é ignorado (LGPD) |
+| BUG-06 | importante | Apagar dados com pedido aberto deixa a equipe sem endereço nem telefone, sem aviso |
+| BUG-07 | importante | Erro interno/Redis depois de marcar o id: mensagem perdida, sem resposta, e a Meta não consegue reenviar |
+| BUG-08 | importante | Painel recalcula as linhas com o preço atual; mudou o preço, a linha não bate com o total gravado |
+| BUG-09 | importante | Taxa de entrega não aparece no resumo, no aviso da equipe nem no painel (total não fecha com os itens) |
+| BUG-10 | menor | `/painel/<slug>?dia=2026-13-45` dá erro 500 |
+| BUG-11 | menor | Endereço longo corta o resumo em 1024 caracteres e esconde pagamento e nome |
+| BUG-12 | menor | Número digitado no passo do produto escolhe produto por coincidência ("2" > Água 20 L, "3" > Gás P13) |
+| BUG-13 | menor | Texto livre ("cadê meu pedido", "oi", "horário") vira endereço ou nome; sem resposta a "horário/ajuda/status" |
+| BUG-14 | menor | Troco aceita texto cru ("troco p/ 300" > "troco para troco p/ 300"); "1.000" lido como 1,00; total com float sem arredondar |
+| BUG-15 | menor | `horario.semana: {}` é aceito e gera "Abrimos  às ."; senha de painel "20+" não é validada |
+| BUG-16 | menor | `/painel/<slug com maiúscula ou "_">` redireciona para o painel do cliente padrão em vez de 404 |
+| BUG-17 | menor | Fechado e `aceitarAgendado:false`: "menu" não limpa a sessão antiga |
+| BUG-18 | menor | "apagar meus dados" no meio do pedido e [Não] perde o carrinho |
+| BUG-19 | menor | Item de lista antigo tocado na quantidade/"mais algum" é ignorado com mensagem confusa |
+| BUG-20 | menor | "voltar" até o produto e escolher outro mantém o item antigo no pedido |
 
-## 4. O que é só no celular e o que o teste automático já cobre
+### Detalhes e passos para reproduzir
 
-**O automático (`teste-conversa.mjs`) já cobre**: verificação do webhook, pedido completo com 2 itens/dinheiro/troco, endereço curto, referência texto e pular, localização com Pix e nome digitado, mensagem repetida, atendente e silêncio, mensagem da distribuidora, painel com senha, mudar status, 401 sem senha.
+Relógio de teste: quarta 02/12/2026 10:00 Fortaleza, salvo indicação. "Expl." = reproduzido por script.
 
-**Só dá para validar no número de teste da Meta (celular)**:
-- Verificação do webhook pelo painel da Meta e o `from` real das mensagens (formato do número, com ou sem 9).
-- Botões e listas de verdade (rótulos cortados em 20/24 caracteres, rolagem da lista, 3 botões).
-- Formato real da localização (atual vs. com nome), áudio, imagem, figurinha, reação.
-- Envio de verdade (token, janela de 24 h), assinatura `X-Hub-Signature-256`.
-- Redis real (Upstash): expiração de 2 h, ids repetidos, persistência.
-- Toque duplo rápido no [Confirmar]. Painel no celular da distribuidora.
-- Notificações no WhatsApp da distribuidora e o aspecto de `wa.me` e do mapa.
+**BUG-01 (bloqueia).** Passos: pedido completo com dinheiro e troco 300 até o resumo > [Corrigir] > Endereço > digitar "voltar" > [Não, continuar] > [Confirmar].
+Esperado: não deixar chegar ao resumo sem endereço (ou "voltar" dentro do Corrigir devolver ao resumo com o endereço antigo).
+Obtido: ao escolher Corrigir > Endereço o código apaga `endereco`, `referencia` e `local`; o "voltar" leva a "Quer mais algum produto?"; [Não, continuar] com `corrigindo` ligado vai direto ao resumo, que mostra "📍 (localização enviada)" sem localização. [Confirmar] cria o pedido #1 com `endereco=""` e `local=null`; a equipe recebe "📍 (localização)" sem mapa e sem endereço. O mesmo mecanismo em Corrigir > Pagamento (dinheiro, troco 300) > "voltar" > responder a referência: o resumo volta "Dinheiro · sem troco" (troco apagado). Sugestão: no `irConfirmar`, recusar sem endereço/local, e/ou "voltar" dentro do Corrigir volta para a lista do Corrigir.
 
-**Dá para rodar sem celular, mas repetir uma vez no celular**: todos os casos de texto digitado (seção 2.3), pois o teclado e o autocorretor mudam o texto real.
+**BUG-02 (importante).** Passos: pedido 2x Gás P13 (R$ 220), dinheiro, troco "300" até o resumo > [Corrigir] > Produtos > Gás P45 > "5" > [Não, continuar].
+Esperado: o troco continuar válido, ou pedir de novo (total R$ 2.100).
+Obtido: resumo "Total: R$ 2100,00 ... Dinheiro · troco para 300"; a equipe leva troco para R$ 300 numa entrega de R$ 2.100. Sugestão: ao refazer itens/taxa, rodar de novo a regra "troco maior que o total".
 
-## 5. Roteiro manual no número de teste da Meta
+**BUG-03 (importante).** Passos: `DISTRIBUIDORA_WA` (ou `EQUIPE_WA__<SLUG>`) vazia > pedido completo e [Confirmar]; em outra conversa "oi" > "Falar com atendente".
+Esperado: erro visível (log de erro e contador "aviso que falhou" no painel), ou a config rejeitada.
+Obtido: o cliente recebe "Pedido #3 recebido" e "Já chamei uma pessoa da nossa equipe"; nenhuma mensagem para ninguém, nenhum log, `aviso_falhou = 0` no painel. `validarCliente` só confere que existe o NOME da variável, não que ela tenha número. Sugestão: logar `equipe_vazia` (erro) e contar `aviso_falhou`; no atendente, não prometer "já chamei" se não há ninguém.
 
-### 5.1 Pré-requisitos (o Thiago precisa ter feito)
-1. App na Meta com o produto WhatsApp, número de teste e **assinatura do campo `messages`** do webhook.
-2. Webhook configurado: URL `https://bot-distribuidora-teste.vercel.app/api/webhook` e o token de verificação igual à variável `VERIFY_TOKEN` da Vercel. Botão "Verificar e salvar" da Meta com sucesso (CT-102).
-3. Variáveis na Vercel (nenhum valor neste documento, regra 1): `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `VERIFY_TOKEN`, `APP_SECRET` (recomendado, OBS-23), `DISTRIBUIDORA_WA`, `PAINEL_SENHA` (sem ":"), `PIX_CHAVE` (para o CT-05; sem ela, CT-06), e as do Upstash (`KV_REST_API_URL` e `KV_REST_API_TOKEN`, ou as `UPSTASH_REDIS_REST_*`). Sem as do Upstash o bot **perde a conversa a cada requisição** na Vercel (memória não é compartilhada).
-4. Token: o do número de teste costuma ser temporário [A CONFIRMAR em developers.facebook.com]; ter um token válido no dia do teste.
-5. **Celulares cadastrados como destinatários** do número de teste (a lista de destinatários permitidos do painel da Meta; limite de números [A CONFIRMAR]).
-6. **Pelo menos 2 celulares**: o "cliente" e o "distribuidora". O celular "cliente" **não** pode estar em `DISTRIBUIDORA_WA` (o bot o ignora, CT-74), e o "distribuidora" precisa **mandar uma mensagem ao número de teste antes** (para abrir a janela de 24 h e receber os avisos, OBS-18). Opcional: um 3º celular para o CT-75.
-7. Anotar: o horário do início do teste (para a expiração) e o link do painel aberto no celular da distribuidora.
+**BUG-04 (importante).** Passos: relógio em sábado 23:50 Fortaleza (`2026-12-06T02:50:00Z`) > pedido completo, [Confirmar] (fica "AGENDADO ... 08:00 (amanhã)"). Depois relógio em domingo 08:30 e abrir `/painel/<slug>` (hoje).
+Esperado: o pedido de entrega agendada para domingo aparecer no painel de domingo (ou em destaque no painel de hoje).
+Obtido: `dia = 2026-12-05` (dia da criação); o painel de domingo não o lista; só aparece em "← dia anterior". Quem trabalha só com o painel "hoje" perde o pedido, e o aviso por WhatsApp pode ter falhado (janela). Sugestão: painel de hoje inclui pedidos agendados de ontem ainda não entregues, ou o dia do pedido agendado = dia da entrega.
 
-### 5.2 Passos
-1. **Ligação**: do celular "distribuidora", enviar "oi" ao número de teste. Esperado: nenhuma resposta (CT-74). Do celular "cliente", enviar "oi": chega a saudação com o botão "Ver produtos" (CT-01).
-2. **Caminho feliz** (CT-01/CT-02): pedido com 2 produtos, endereço digitado, referência, dinheiro com troco 300, nome do perfil. Conferir: o resumo, o "#N recebido", o aviso no celular da distribuidora, o pedido no painel (CT-91).
-3. **Pix** (CT-05/CT-06): um pedido com Pix; conferir se aparece a chave (só se `PIX_CHAVE` existir).
-4. **Localização** (CT-42/CT-43): 2 pedidos, um com "Localização atual" e outro com um lugar com nome; conferir o texto do resumo, o link do mapa abrindo no celular da distribuidora. Anotar como a Meta mandou.
-5. **Texto no lugar do botão** (seção 2.3): digitar produto ("água"), quantidade ("2"), "sim"/"nao", pagamento ("pix"), nome.
-6. **Quantidades inválidas** (CT-24): "0", "21", "dois".
-7. **Voltar e cancelar** (CT-10 a CT-16): [Corrigir]; "menu" no meio; [Cancelar]; "cancelar" digitado; "quero cancelar" no endereço (esperar o comportamento da OBS-05).
-8. **Atendente** (CT-60 a CT-66): pedir atendente, escrever 2 vezes, confirmar que o bot fica quieto; a distribuidora responde pelo WhatsApp dela (se a janela permitir); "menu" volta.
-9. **Tipos não suportados** (CT-78, 2.8): enviar áudio, foto, figurinha e uma reação com emoji nas etapas de referência, pagamento e troco; **anotar o que mudou** (esperado hoje: referência pulada, Pix escolhido, sem troco).
-10. **Mensagem repetida / toque duplo** (CT-73/CT-80/CT-81): tocar [Confirmar] duas vezes rápido; conferir se criou 1 ou 2 pedidos no painel. (Se criar 2, está confirmada a OBS-20.)
-11. **Painel** (CT-90 a CT-99): abrir sem senha (pede senha), entrar, [Saiu para entrega], [Entregue], [Cancelar]; abrir `?dia=` de ontem; conferir se o cliente não recebe aviso (OBS-16). Testar também com uma senha errada.
-12. **Expiração de 2 h** (CT-70): deixar um pedido parado no resumo e voltar após mais de 2 h e tocar [Confirmar]; esperado: saudação nova. Atalho (com o Thiago): no console do Upstash, apagar a chave `s:<número do cliente>` (o TTL dela deve estar perto de 7200 s logo após uma mensagem) e tocar no botão antigo.
-13. **Segurança** (CT-103): com `APP_SECRET` definida, as mensagens reais continuam entrando (assinatura certa); conferir nos logs da Vercel que não há "bad signature" para a Meta.
-14. **Dia seguinte (janela de 24 h)**: no dia seguinte, sem a distribuidora ter escrito ao bot, fazer um pedido; conferir se o aviso chega. Se não chegar, está confirmada a OBS-18.
-15. **Logs**: abrir os logs da Vercel e conferir que não há erro inesperado ("erro ao processar", "aviso distribuidora falhou") e que não aparecem tokens nem dados além do necessário.
+**BUG-05 (importante, LGPD).** Passos: "oi" > responder "Apagar meus dados!" (ou "apagar meus dados." copiando o texto do aviso, que termina com ponto) ou "excluir minha conta" / "LGPD: apagar dados" / "esqueça meus dados".
+Esperado: pergunta de confirmação.
+Obtido: não reconhecido; a mensagem segue como texto comum (menu ou gravada como endereço/nome conforme a etapa). Só passam: "apagar meus dados", "quero apagar meus dados pessoais", "apague meus dados", "remover meus dados". Sugestão: tirar pontuação antes de comparar e aceitar "apagar/excluir/remover ... dados/conta" por palavras-chave.
 
-Registrar cada resultado na tabela do diário de teste: data, caso (CT-nn), passou/falhou, observação, quem testou.
+**BUG-06 (importante).** Passos: pedido completo e [Confirmar] (status "Novo") > "apagar meus dados" > [Sim, apagar].
+Esperado: aviso ao cliente (e à equipe) de que há um pedido em aberto, ou adiar a anonimização até a entrega.
+Obtido: "Pronto: ... 1 pedido(s) sem nome, telefone e endereço"; no painel o pedido segue "Novo" com endereço e telefone vazios; a equipe não é avisada e não consegue entregar. Decisão necessária (Thiago + seguranca-bots): bloquear/adiar quando há pedido não entregue, ou avisar a equipe.
 
-## 6. Critério de pronto para liberar à distribuidora real
+**BUG-07 (importante).** Passos: 1ª tentativa com falha de Redis num `GET` da sessão (simulado com `diag.aoComando`), com o `wamid` fixo; depois o mesmo `wamid` de novo (como a Meta reenviaria).
+Esperado: o cliente receber resposta ou a Meta poder reenviar.
+Obtido: webhook responde 200 sem enviar nada; o id já foi marcado em `primeiraVez`, então o reenvio é descartado ("repetida"); a conversa continua na etapa anterior e o cliente não sabe que a mensagem se perdeu. Sugestão: liberar a marca do id quando houver erro antes de responder, e/ou responder 500 para a Meta reenviar.
 
-Todos os itens precisam estar marcados **e** o Thiago precisa dar o OK (regra 2).
+**BUG-08 (importante).** Passos: pedido de 2x Gás P13 a R$ 110 (total gravado R$ 220) > mudar o preço na config para R$ 130 > abrir o painel.
+Esperado: a linha mostrar o preço da época do pedido.
+Obtido: linha "2x Gás P13 — R$ 260,00" com "R$ 220,00" de total. O pedido só guarda `{id, qtd}`. Produto removido da config vira "R$ 0,00". Preço de gás muda com frequência, então o histórico do painel fica enganoso. Sugestão: gravar preço e nome por item no pedido.
 
-- [ ] Teste automático rodado e sem erro no dia da liberação (resultado registrado aqui).
-- [ ] Roteiro manual da seção 5 feito no celular, com todos os CT marcados "Celular = sim" aprovados.
-- [ ] OBS-01 resolvida (áudio/figurinha/reação não podem escolher Pix nem pular etapas).
-- [ ] OBS-20 resolvida ou aceita por escrito (risco de pedido duplicado), e testada com toque duplo.
-- [ ] OBS-23: `APP_SECRET` configurada na Vercel, com a assinatura validada no celular.
-- [ ] OBS-18: aviso de novo pedido testado no dia seguinte (janela de 24 h) **ou** modelo de mensagem aprovado pela Meta; a distribuidora sabe como é avisada.
-- [ ] `DISTRIBUIDORA_WA` com o formato exato do `from` observado (com os números reais da distribuidora) e o bot ignorando a equipe (CT-74/CT-75).
-- [ ] Catálogo com os produtos e **preços reais** confirmados pela distribuidora; taxa de entrega e previsão ajustadas; `PIX_CHAVE` correta ou Pix removido (OBS-14).
-- [ ] Painel: senha forte sem ":" (OBS-21), entregue só para quem precisa, aberto e usado por quem recebe os pedidos; a distribuidora sabe mudar status e que o cliente **não** é avisado (OBS-16).
-- [ ] Redis do Upstash ligado e conferido (expiração e contador). Redis de teste esvaziado e contador de pedidos zerado antes da virada, com OK do Thiago (OBS-25).
-- [ ] Número próprio, empresa verificada e token permanente definidos [A CONFIRMAR no painel da Meta]; plano da Vercel adequado a uso comercial (ver `docs/arquitetura.md`, ponto 6). Qualquer custo aprovado pelo Thiago (regra 4).
-- [ ] LGPD: prazo de guarda dos dados (OBS-24) e aviso ao cliente, validados com a frente de segurança; só nome, telefone, endereço e pedido.
+**BUG-09 (importante se a distribuidora cobrar taxa).** Passos: `entrega.taxa = 5` > pedido de 2x Gás P13 até o resumo e [Confirmar].
+Esperado: linha "Entrega: R$ 5,00" no resumo, no aviso da equipe e no painel.
+Obtido: a pergunta de pagamento diz "(com entrega de R$ 5,00)", mas o resumo mostra "• 2x Gás P13 — R$ 220,00 / Total: R$ 225,00" e o aviso da equipe também; ninguém vê de onde vêm os R$ 5.
+
+**BUG-10 (menor).** `GET /painel/distribuidora-teste?dia=2026-13-45` (autenticado): exceção "Invalid time value" (500). `2026-02-30` e `9999-12-31` abrem sem erro. Só atinge quem tem a senha.
+
+**BUG-11 (menor).** Endereço de 1.300 caracteres é aceito; o resumo chega a 1024 caracteres e o corte esconde "Pagamento" e "Nome" sem avisar; o cliente confirma sem ver. Sugestão: limitar o endereço (ex.: 200).
+
+**BUG-12 (menor).** No passo do produto, "2" escolhe "Água 20 L" e "3" escolhe "Gás P13 (13 kg)" (por conter "13"), sem pedir confirmação; "1" mostra opções. O cliente costuma digitar a quantidade nessa hora.
+
+**BUG-13 (menor).** Texto livre é gravado como valor: endereço "cadê meu pedido", "oi tudo bem", "12345678"; nome "oi"/"ajuda"/"horário". "horário", "ajuda", "preço" e "cadê meu pedido" não têm resposta (OBS-17). "quero 2 gás e 1 água" e "quero um botijão de gás" repetem o menu sem dizer que não entenderam; a config de teste não tem `apelidos` (botijão, galão, P13).
+
+**BUG-14 (menor).** Troco: "troco p/ 300" é aceito e aparece "troco para troco p/ 300"; "1.000" é lido como 1,00 e recusado com mensagem confusa; "2 notas de 100" e "duzentos e cinquenta" não são reconhecidos (repete a pergunta); troco igual ao total é aceito. Totais não são arredondados em centavos (30.300000000000004 gravado), e um troco de "30,30" para total R$ 30,30 é recusado como "menor que o total". Sugestão: arredondar em centavos e gravar o número limpo.
+
+**BUG-15 (menor).** `horario: { semana: {} }` (nenhum dia) passa na validação; o bot fica sempre fechado e escreve "Abrimos  às .". A doc diz senha do painel com 20+ caracteres, mas nada valida.
+
+**BUG-16 (menor).** `/painel/Distribuidora-Teste` ou `/painel/loja_b`: o caminho não casa com a regra de slug e cai no redirecionamento ao cliente padrão; o usuário vê o pedido de senha de outro cliente. Slug minúsculo desconhecido dá 404 corretamente.
+
+**BUG-17 (menor).** Com `aceitarAgendado:false`, loja fechou no meio do pedido e o cliente escreve "menu": recebe "Estamos fechados", mas a sessão antiga (ex.: na etapa do endereço) continua; ao seguir digitando o robô continua o roteiro até o [Confirmar] (que então diz "Fechamos enquanto você montava").
+
+**BUG-18 (menor).** Cliente com carrinho no pagamento escreve "apagar meus dados" e responde [Não]: o carrinho é perdido (sessão vira "fim").
+
+**BUG-19 (menor).** Cliente toca de novo num item da lista de produtos (que continua na conversa) quando o robô está na quantidade ou em "mais algum": na quantidade vem "Me diga a quantidade em número, de 1 a 20." (e o item tocado é ignorado); em "mais algum" repete o "Anotado".
+
+**BUG-20 (menor).** Gás P13 [2] > "voltar" > "voltar" > Água 20 L [1]: o pedido fica com Gás P13 x2 **e** Água 20 L x1 (o "voltar" não tira o item anterior); quem queria trocar o produto não percebe até o resumo.
+
+### Pontos observados que não são bug de código (ver OBS-26 a OBS-28)
+Token geral compartilhado, cliente novo atende com produtos de exemplo e aviso ao cliente fora da janela de 24 h.
+
+## 5. Observações (OBS-01 a OBS-25) e novas
+
+Situação conferida no código atual e nos 80 testes. **RESOLVIDA** = comportamento corrigido e coberto; **PENDENTE** = falta decisão ou correção.
+
+| Nº | Situação | Detalhe |
+|---|---|---|
+| OBS-01 | **RESOLVIDA** | Áudio, imagem, figurinha, reação e emoji não escolhem Pix nem pulam etapas: "Não entendi" + repete a pergunta (webhook.test, 9 etapas e 6 tipos). Ressalva visual: "-" digitado já não pula a referência (é "sem conteúdo"). |
+| OBS-02 | **PENDENTE** | Endereço aceita qualquer coisa com 8+ caracteres ("aaaaaaaa", "Rua das Flores" sem número, "cadê meu pedido"). Decisão: exigir número ou "s/n" e 2 palavras, ou perguntar "tem número?"; o risco é recusar endereços válidos de bairro sem número. |
+| OBS-03 | **RESOLVIDA** | "não/nao/nenhuma/sem referência/pular" = sem referência (roteiro.test). |
+| OBS-04 | **RESOLVIDA, com ressalva** | "voltar" e Corrigir por parte existem (roteiro.test). Ressalva: BUG-01 (voltar dentro do Corrigir) e BUG-02 (troco). |
+| OBS-05 | **RESOLVIDA** | "cancela", "quero cancelar", "cancelar pedido" cancelam em qualquer etapa (roteiro.test). |
+| OBS-06 | **PENDENTE (parcial)** | Resolvido: produto ambíguo mostra só as opções e letra solta não escolhe. Falta: `apelidos` do cliente real (botijão, galão, P13, "garrafão"...) e decidir o que fazer com dígitos soltos (BUG-12) e com frases ("quero 2 gás e 1 água"). |
+| OBS-07 | **PENDENTE (aceitável)** | "1,5" vira 1; "dois" não é reconhecido (repete a pergunta). Decisão: aceitar por extenso de 1 a 10? Não bloqueia. |
+| OBS-08 | **RESOLVIDA** | "continuar", "só isso", "adicionar outro", "nada" reconhecidos (roteiro.test). |
+| OBS-09 | **PENDENTE** | Mesmo produto duas vezes substitui a quantidade, sem aviso. Decisão: somar ou substituir com aviso. O "Anotado" mostra o resultado, então o risco é baixo. |
+| OBS-10 | **RESOLVIDA, com ressalva** | Troco só aceita valor maior que o total (roteiro.test). Ressalvas: BUG-02 e BUG-14. |
+| OBS-11 | **RESOLVIDA** | No resumo "isso/pode ser" confirmam; "não" abre o Corrigir. |
+| OBS-12 | **RESOLVIDA** | "ok/sim" no nome usam o nome do perfil (roteiro.test). |
+| OBS-13 | **PENDENTE (parcial)** | (a) "atendente" como 1ª mensagem e (b) aviso repetido: **resolvidas**. (c) "cancelar" ainda tira o cliente do modo humano e (d) a sessão humana expira em 2 h e o robô volta a falar no meio da conversa com a pessoa (verificado). Decisão: modo humano só sai com "menu"; prazo maior (ex.: 12 h). |
+| OBS-14 | **RESOLVIDA** | Pix sem chave diz "O Pix (R$ x) é feito na entrega" (roteiro.test). |
+| OBS-15 | **RESOLVIDA** | Sessão expirada avisa "Seu pedido anterior expirou" uma vez (roteiro.test). Valida no Redis real: CT-80. |
+| OBS-16 | **PENDENTE (parcial)** | "Saiu para entrega" e "Entregue" avisam o cliente (painel.test); "Cancelar" não avisa. Decisão: avisar o cancelamento? Fora das 24 h só com modelo (custo [A CONFIRMAR], regra 4). Ver OBS-28. |
+| OBS-17 | **PENDENTE** | Depois do pedido, "obrigado"/"cadê meu pedido?" reabre o menu (verificado). Decisão: responder o status do pedido do contato ("#N está saiu para entrega") e agradecimento. |
+| OBS-18 | **PENDENTE (depende da Meta)** | Resolvido no código: o aviso cai no modelo quando o texto falha (avisos.test, simulado). Falta: **modelo `aviso_novo_pedido` aprovado na Meta**, teste de 24 h no celular e conferir o formato do número da equipe (`from` real, com ou sem o 9 [A CONFIRMAR]). |
+| OBS-19 | **RESOLVIDA** | O lote inteiro é processado na ordem (clientes.test). |
+| OBS-20 | **RESOLVIDA, com ressalva** | Trava por contato, chave de idempotência e sessão fechada antes do envio (webhook.test, 3 testes; 3 confirmações simultâneas = 1 pedido, verificado). Ressalva: BUG-07 (mensagem perdida) e pedido gravado sem entrar na lista do dia se o Redis falhar entre dois comandos (a criação do pedido não é atômica). |
+| OBS-21 | **RESOLVIDA** | Senha com ":" funciona; 10 erros bloqueiam o IP por 15 min (painel.test). Ressalva: o bloqueio vale também para a senha certa (CT-155). |
+| OBS-22 | **RESOLVIDA** | Navegação de dias, nome legível do pagamento, total do dia e saltos de status limitados (painel.test). Ressalva: BUG-10. |
+| OBS-23 | **RESOLVIDA** | Sem `APP_SECRET` o POST responde 503 (webhook.test). Falta só confirmar com a assinatura real da Meta (CT-192). |
+| OBS-24 | **PENDENTE (decisão)** | Retenção configurável por cliente (padrão 90 dias, contada da criação), aviso de privacidade e "apagar meus dados" implementados. Decisão do Thiago com `seguranca-bots`: 90 dias serve? contato do responsável e link da política preenchidos? Ver BUG-05 e BUG-06. |
+| OBS-25 | **PENDENTE** | O contador de pedidos é por cliente (`t:<slug>:pedido:seq`) e não zera. Antes da virada: apagar as chaves `t:<slug>:*` do teste no Redis, com OK do Thiago. |
+| OBS-26 | **NOVA, PENDENTE** | Cliente sem `WA_TOKEN__<SLUG>` usa o `WHATSAPP_TOKEN` geral. Funciona na mesma conta Meta, mas é uma credencial compartilhada entre clientes; decisão de `seguranca-bots` (token por cliente exigido quando o cliente for de outro dono). |
+| OBS-27 | **NOVA, PENDENTE** | `npm run novo-cliente` cria o cliente `ativo: true` com "Produto exemplo 1/2". Se alguém criar as variáveis da Vercel antes de editar, o bot atende com produtos de exemplo. Sugestão: `ativo: false` por padrão, ou recusar produtos "exemplo" em `validarCliente`. |
+| OBS-28 | **NOVA, PENDENTE** | Aviso ao cliente ("Saiu", "Entregue") é texto livre: fora da janela de 24 h a Meta pode recusar [A CONFIRMAR em developers.facebook.com] e só há log. Atinge principalmente pedidos agendados para o dia seguinte. Decisão: aceitar, ou modelo aprovado (custo [A CONFIRMAR]). |
+
+## 6. O que só dá para testar no celular (número de teste da Meta) e o que o automático já cobre
+
+**O automático (`npm test`, 80 verdes) já cobre**: verificação e assinatura do webhook (503 sem `APP_SECRET`); pedido completo (itens, endereço, referência, dinheiro/troco, Pix, localização simulada, nome); cancelar, sim/não, voltar e Corrigir por parte; produto ambíguo; mensagem sem texto em cada etapa; mensagem repetida e da equipe; confirmação dupla e falha de envio; atendente (inclusive como 1ª mensagem e repetido); sessão expirada (simulada); horário e pedido agendado; aviso de privacidade; apagar meus dados; aviso por modelo (simulado); painel (senha, CSRF, limite, navegação, aviso ao cliente); isolamento entre clientes; `novo-cliente`.
+
+**Só valida no número de teste da Meta (celular)**:
+- Verificação do webhook pelo painel da Meta; o `from` real das mensagens (formato do número, com ou sem o 9) e a lista de equipe batendo com ele.
+- Botões e listas reais: rótulos cortados (20/24 caracteres), rolagem, aviso de privacidade dentro do corpo da lista (legível?), resumo com 1024 caracteres.
+- Localização real ("Localização atual" e lugar com nome), áudio, imagem, figurinha, vídeo, contato, reação real.
+- Envio real (token, janela de 24 h), assinatura `X-Hub-Signature-256` real, o **modelo `aviso_novo_pedido` aprovado** chegando na equipe fora da janela e o link do painel clicável.
+- Redis real (Upstash): expiração de 2 h da sessão, aviso de pedido expirado, TTL de 90 dias, ids repetidos, contador por cliente.
+- Toque duplo rápido no [Confirmar] (corrida real) e mensagens simultâneas.
+- Pedido perto da meia-noite e no domingo (horário real), "saiu/entregue" no dia seguinte (janela de 24 h).
+- Painel no celular da equipe; `/painel/<slug>` com `?dia=` pela Vercel (rewrite) e o IP real que a Vercel passa no limite de senha.
+- Dois números de teste (dois clientes) para o isolamento real; cliente novo criado com `novo-cliente` e deploy.
+- Logs reais da Vercel (sem telefone, nome, endereço, texto, token).
+
+**Roda sem celular, mas repita uma vez no celular**: todos os casos de texto digitado (2.3), pois o teclado e o corretor mudam o texto.
+
+## 7. Roteiro manual no número de teste da Meta
+
+### 7.1 Pré-requisitos (o Thiago precisa ter feito)
+1. App na Meta com o produto WhatsApp, número de teste e assinatura do campo `messages` do webhook.
+2. Webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` com o token igual a `VERIFY_TOKEN`; "Verificar e salvar" com sucesso (CT-190).
+3. Variáveis na Vercel (nenhum valor aqui, regra 1): `WHATSAPP_TOKEN`, `VERIFY_TOKEN`, **`APP_SECRET` (obrigatória: sem ela o webhook responde 503)**, Redis do Upstash (`KV_REST_API_URL`/`KV_REST_API_TOKEN` ou `UPSTASH_REDIS_REST_*`; sem eles o bot perde a conversa a cada requisição), e por cliente: `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>` (conferir que **não está vazia**, BUG-03), `PAINEL_SENHA__<SLUG>` (20+ caracteres), opcionais `PIX_CHAVE__<SLUG>` e `WA_TOKEN__<SLUG>`. Para `distribuidora-teste` os nomes antigos continuam valendo. Depois de mudar variável, publicar de novo.
+4. Modelo `aviso_novo_pedido` (Utilidade, `pt_BR`, 4 variáveis) enviado e **aprovado** na Meta (texto em `docs/clientes.md` §3). Sem ele, CT-141 só cai no contador do painel.
+5. Celulares cadastrados como destinatários do número de teste (limite de números [A CONFIRMAR]). Pelo menos 2: "cliente" e "equipe". O "cliente" **não** pode estar em `EQUIPE_WA`; a "equipe" deve escrever "oi" antes (janela de 24 h). Um 3º celular para CT-85 e, se possível, um 2º número de teste/cliente para CT-170.
+6. Anotar a hora do início (para a expiração de 2 h) e abrir o painel no celular da equipe.
+
+### 7.2 Passos
+1. **Ligação**: "equipe" manda "oi" ao número (sem resposta, CT-84). "Cliente" manda "oi": saudação + aviso de privacidade + "Ver produtos" (CT-01, CT-120).
+2. **Caminho feliz** (CT-01/02): 2 produtos, endereço digitado, referência, dinheiro com troco 300, nome do perfil. Conferir resumo, "#N recebido", aviso na equipe e painel (CT-151).
+3. **Pix com e sem chave** (CT-05/06) e **cartão**.
+4. **Localização** (CT-52/53): "Localização atual" e lugar com nome; conferir resumo, aviso e mapa no celular da equipe.
+5. **Texto no lugar do botão** (2.3): "água", "2", "sim"/"não", "pix", troco "R$ 250", nome. Anotar como o corretor muda o texto.
+6. **Voltar, corrigir, cancelar** (CT-10 a CT-25): [Corrigir] por parte; "voltar" em cada etapa; **Corrigir > Endereço > "voltar" > continuar > Confirmar (CT-22): esperado hoje = falha (BUG-01); só liberar quando corrigido**; "menu"; [Cancelar]; "quero cancelar" no endereço.
+7. **Atendente** (CT-70 a CT-77): pedir atendente, escrever 2 vezes, ver o silêncio, "cancelar" em modo humano (CT-16), "menu".
+8. **Tipos de mensagem** (CT-86): áudio, foto, figurinha, reação em referência, pagamento e troco; esperado: "Não entendi" + repete, nada muda.
+9. **Toque duplo** no [Confirmar] (CT-91): conferir 1 pedido no painel.
+10. **Painel** (CT-150 a CT-162): sem senha (401), senha errada, senha certa; [Saiu para entrega] (cliente recebe aviso), [Entregue], [Cancelar] (cliente não recebe); ontem pela navegação; `?dia=` pela Vercel; conferir que o painel de outro cliente não abre com esta senha.
+11. **Horário e agendado** (CT-100 a CT-113): com o horário de teste, pedir fora do horário; confirmar a frase de "entregue a partir das HH:MM"; fazer um pedido agendado de sábado à noite e conferir se aparece no painel de domingo (BUG-04); testar perto da meia-noite.
+12. **Apagar meus dados** (CT-124 a CT-129): com pedido entregue; também com pedido "Novo" (BUG-06); testar "Apagar meus dados!" com ponto (BUG-05); conferir o painel.
+13. **Aviso por modelo** (CT-141): no dia seguinte, sem a equipe ter escrito ao bot, fazer um pedido; conferir se o modelo chega e o link do painel abre; sem modelo aprovado, conferir o contador "Avisos que falharam".
+14. **Expiração de 2 h** (CT-80): deixar o pedido parado no resumo e tocar [Confirmar] depois de mais de 2 h. Atalho (com o Thiago): apagar a chave `t:<slug>:s:<número>` no Upstash.
+15. **Dois clientes** (CT-170/175) e **cliente novo** (CT-180 a CT-185), quando houver um 2º número.
+16. **Logs** (CT-195): abrir os logs da Vercel; sem "erro_ao_processar" inesperado, sem tokens ou dados pessoais.
+
+Registrar cada resultado: data, caso (CT-nn), passou/falhou, observação, quem testou.
+
+## 8. Critério de pronto para liberar à 1ª distribuidora real
+
+Todos os itens precisam estar marcados **e** o Thiago precisa dar o OK (regra 2). Nada vai para cliente real antes disso.
+
+### 8.1 Automático e código (dev-bots, qa-bots)
+- [x] `npm test` verde: 80/80 em 2026-12-01 (repetir no dia da liberação e registrar aqui).
+- [ ] **BUG-01 corrigido** (Corrigir + voltar não pode gerar pedido sem endereço), com teste automático novo. Este é o único bloqueio de código identificado hoje.
+- [ ] BUG-02, BUG-03, BUG-04, BUG-05, BUG-07, BUG-08 e BUG-09 corrigidos **ou** aceitos por escrito pelo Thiago (BUG-09 só vale se a distribuidora cobrar taxa; BUG-04 só vale se `aceitarAgendado: true`). Cada correção com teste automático.
+- [ ] BUG-06 decidido (bloquear/adiar "apagar" com pedido aberto, ou avisar a equipe) com `seguranca-bots`.
+- [ ] Bugs menores (BUG-10 a BUG-20) listados no roadmap; nenhum impede a liberação.
+- [ ] Decisões pendentes respondidas e anotadas em `docs/decisoes.md`: OBS-02, 06, 09, 13 (c/d), 16, 17, 24, 26, 27, 28.
+- [ ] `validarCliente` com checagem de equipe preenchida e produtos que não sejam de exemplo (BUG-03, OBS-27), ou o checklist de variáveis abaixo cumprido à mão.
+
+### 8.2 Configuração da distribuidora real (Thiago + distribuidora)
+- [ ] `clientes/<slug>/config.js` com **produtos e preços reais confirmados pela distribuidora**, `apelidos` (botijão, galão, P13...), formas de pagamento, taxa de entrega e previsão reais, `area` de atendimento, **horário real** e decisão de `aceitarAgendado`, `retencaoDias` e `privacidade` (contato e link) preenchidos.
+- [ ] Variáveis na Vercel do cliente: `WA_PHONE_ID__`, `EQUIPE_WA__` (números reais, no formato do `from` observado), `PAINEL_SENHA__` (20+ caracteres), `PIX_CHAVE__` correta ou Pix removido; `APP_SECRET` configurada e assinatura validada no celular; token permanente (não o temporário de teste) [A CONFIRMAR no painel da Meta].
+- [ ] Modelo `aviso_novo_pedido` **aprovado** na conta do número do cliente, ou a distribuidora treinada a abrir a conversa com o bot todo dia e a olhar o painel (OBS-18/28); aviso testado no dia seguinte.
+- [ ] Redis do Upstash ligado, conferido (expiração de 2 h, TTL) e **limpo dos dados de teste** (`t:<slug>:*`) antes da virada, com OK do Thiago (OBS-25).
+- [ ] Número próprio da distribuidora registrado, empresa verificada e plano da Vercel adequado a uso comercial (`docs/arquitetura.md`, ponto 6); qualquer custo aprovado pelo Thiago (regra 4).
+- [ ] LGPD: prazo de guarda e aviso aprovados por `seguranca-bots`; termo de tratamento de dados com a distribuidora; só nome, telefone, endereço e pedido (regra 3).
 - [ ] Nenhum segredo em arquivo, commit ou diário; token de teste revogado/rotacionado se foi exposto (regra 1).
-- [ ] Plano de atendimento humano definido (quem responde ao cliente, em qual número, e o horário; OBS-13) e a distribuidora treinada em 15 minutos.
-- [ ] Período de teste assistido com a distribuidora (ex.: 1 dia com acompanhamento) e plano de volta (desligar o webhook e atender como hoje).
+
+### 8.3 Celular (número de teste da Meta; seção 7)
+- [ ] Roteiro da seção 7 feito, com todos os CT de "Cel. = sim" aprovados, inclusive: toque duplo (CT-91), localização real (CT-52/53), expiração de 2 h (CT-80), modelo de aviso (CT-141), privacidade (CT-120), apagar dados (CT-124 a 127), painel no celular da equipe (CT-151/156/162), horário e meia-noite (CT-105), logs sem dados pessoais (CT-195).
+- [ ] Um pedido de ponta a ponta no **celular da própria equipe da distribuidora** (equipe cadastrada como testadora), conferindo o formato do número (CT-84/85).
+
+### 8.4 Operação
+- [ ] Plano de atendimento humano definido: quem responde ao cliente, em qual número e em que horário (OBS-13); a equipe sabe que o robô fica em silêncio até o cliente mandar "menu" e que "cancelar" tira o cliente do modo humano.
+- [ ] Equipe treinada em 15 minutos: abrir o painel (`/painel/<slug>`), mudar status ("Saiu" e "Entregue" avisam o cliente; "Cancelar" não), ver pedidos agendados do dia anterior (BUG-04), o que é "apagar meus dados" e o que fazer.
+- [ ] Período de teste assistido (ex.: 1 dia com acompanhamento) e plano de volta (desligar o webhook ou `ativo: false`, e atender como hoje).

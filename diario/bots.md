@@ -33,3 +33,8 @@
 - Em andamento: dev-bots fazendo o dashboard de conversas (/painel/<slug>/conversas: lista, conversa, assumir/responder/devolver); QA revisando o MVP.
 - Próximo: uma passada de correções juntando bugs do QA + achados de segurança.
 - Limites mantidos: sem credenciais, nada pago, nada para cliente real.
+
+### 2026-12-01 20:59 — PEDIDO
+- O quê: Thiago pediu para resolver o banco ("o que precisa pagar?", aceitando banco local no computador dele para testar) e resiliência contra pedido perdido.
+- Resposta: para o teste e o 1º cliente, nada a pagar: Upstash Redis grátis (500 mil comandos/mês) conectado pela aba Storage da Vercel, 1 clique dele. Banco local não serve porque o webhook roda na Vercel e precisaria do PC ligado e de um túnel. Postgres (Neon grátis, 1 projeto por cliente) só quando houver relatórios ou histórico longo.
+- Resiliência: N-1 (recusar sem banco), N-2 (dedup só após sucesso) e fila de falhas com reprocessar no painel e marca "aviso não entregue", acrescentados ao trabalho do dev-bots em andamento.
