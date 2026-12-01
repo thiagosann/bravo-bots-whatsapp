@@ -1,35 +1,69 @@
 # Segurança, privacidade e políticas (seguranca-bots)
 
-Revisão de 2026-12-01 sobre o código de `bots/distribuidora/` (webhook, painel, store, wa, fluxo, vercel.json). Nenhum código foi alterado: as correções abaixo são propostas.
+Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local).
 Regra: sem fonte oficial, o item fica [A CONFIRMAR]. Nada aqui é parecer jurídico.
+Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 
 ## 1. Resumo por prioridade
 
-| Prio | Achado | Onde | Correção proposta |
+### 1.1 Status dos achados da revisão anterior
+
+| Prio | Achado anterior | Status | Onde está agora |
 |---|---|---|---|
-| P0 | Política da Meta proíbe "hazardous goods and materials"; gás GLP pode cair nisso. Risco de banimento do número/conta [A CONFIRMAR] | política da Meta | Perguntar ao suporte da Meta/BSP e ao Thiago antes de qualquer cliente real. Ver seção 5 |
-| P0 | Sem `APP_SECRET`, o webhook aceita qualquer POST (assinatura não é verificada). Qualquer um cria pedido falso e dispara mensagens do número da empresa | `api/webhook.js` `assinaturaOk` | Falhar fechado: sem `APP_SECRET`, responder 401 (exceto em teste local com flag explícita) |
-| P0 | Aviso de privacidade inexistente no início da conversa; sem rotina de apagamento | `lib/fluxo.js` | Texto da seção 4.3 e procedimento da 4.5 |
-| P1 | Painel: senha única, comparação não constante (`pass === senha`), sem limite de tentativas, usuário ignorado | `api/painel.js` `autorizado` | `timingSafeEqual` por hash; limite de tentativas por IP no Redis; senha longa (mín. 20 caracteres) |
-| P1 | Painel expõe telefone completo, endereço e mapa de todos os pedidos do dia (e de qualquer dia via `?dia=`) | `api/painel.js` | Aceitável só para a equipe da distribuidora; limitar a 7 dias; mascarar telefone na lista (botão "WhatsApp" já leva ao número) |
-| P1 | POST do painel sem CSRF. Basic auth mitiga só em parte: o navegador reenvia a credencial automaticamente a qualquer origem, então um site malicioso pode forjar o POST que muda status de pedido. Impacto baixo (só muda status, não lê dados), mas existe | `api/painel.js` POST | Checar `Origin`/`Sec-Fetch-Site` igual ao host, ou token CSRF no formulário. Validar `n` como inteiro |
-| P1 | Pedido (telefone, nome, endereço) fica 90 dias sem necessidade comprovada; sessão grava dados por 2 h | `lib/store.js` | Reduzir para 30 dias ou prazo definido com a distribuidora; ver 4.4 |
-| P1 | Token temporário da Meta (24 h) no teste; produção exige token permanente de Usuário do Sistema | variável `WHATSAPP_TOKEN` | Ver seção 2 |
-| P2 | `console.error("erro ao processar", err)` e `err.message` da Meta: o objeto de erro pode carregar trecho de resposta e, em `aviso distribuidora falhou`, o telefone de destino (dado pessoal) vai para o log da Vercel | `api/webhook.js` | Registrar só código/tipo de erro e id da mensagem; nunca telefone, nome, endereço, texto. Definir retenção dos logs da Vercel [A CONFIRMAR no plano] |
-| P2 | Webhook sempre devolve 200, mesmo em falha ao processar. Evita loop da Meta, mas uma falha (ex.: Redis fora) perde o pedido sem retentativa e sem alerta | `api/webhook.js` POST | Manter 200, mas gravar falha numa fila/contador e alertar o Thiago; o cliente deve receber "tive um problema, tente de novo" |
-| P2 | Deduplicação: `SET m:<id> NX EX 86400` é correta e atômica. Falha: se o processamento cair depois de marcar a mensagem, a repetição da Meta é descartada e o pedido se perde | `lib/store.js` `primeiraVez` | Aceitável no teste; em produção, marcar como concluída só ao fim ou permitir reprocesso |
-| P2 | `VERIFY_TOKEN` comparado com `===` (não constante), sem risco prático alto | `api/webhook.js` GET | Usar comparação constante, valor aleatório longo |
-| P2 | Sem limite de taxa por número: um contato pode gerar volume e custo (mensagens de serviço, ver preços [A CONFIRMAR]) | webhook | Limite por telefone/minuto no Redis |
-| P2 | Redis (Upstash) com dados em texto claro, namespace único (`s:`, `p:`, `d:`) | `lib/store.js` | Um banco por cliente (ver 4.6); prefixo por cliente não basta |
-| P3 | Sem cabeçalhos de segurança no painel (CSP, X-Frame-Options, nosniff) além de `noindex`. HTML escapa corretamente com `esc()` (bom) | `vercel.json` | Adicionar `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, CSP restritiva, `Referrer-Policy: no-referrer` |
-| P3 | `meta refresh` a cada 20 s mantém dados pessoais em tela aberta | painel | Aceitável; orientar bloqueio de tela |
-| P3 | Código ou diário podem receber token colado por engano | repositório | Ativar secret scanning no GitHub; `.gitignore` para `.env*` |
+| P0 | Gás GLP pode cair em "hazardous goods" da Meta | ABERTO (depende do Thiago) | seção 5; `clientes/distribuidora-teste/config.js:331-332` vende P13/P45 |
+| P0 | Sem `APP_SECRET` o webhook aceitava qualquer POST | RESOLVIDO | `api/webhook.js:129-132` (503 sem segredo, 401 com assinatura ruim, HMAC com `timingSafeEqual` em :18-23). Confirmado no ar: POST sem assinatura = 503 |
+| P0 | Sem aviso de privacidade | RESOLVIDO no código; PARCIAL na operação | `lib/fluxo.js` `avisoPrivacidade`/`comAviso`/`passo`; `lib/textos.js:268`. `privacidade.contato` e `link` estão vazios em `clientes/distribuidora-teste/config.js:353` (ver N-7) |
+| P0 | Sem rotina de apagamento | RESOLVIDO com ressalvas | `lib/store.js:89-99`, `api/webhook.js:80-85`. Ressalvas em 3.3 (N-4) |
+| P1 | Painel: comparação não constante, sem limite, senha com ":" | RESOLVIDO | `api/painel.js:164-171` (hash + `timingSafeEqual`, senha com ":" ok), `:186-202` (10 erros/15 min por IP+cliente, 429). Pendente: tamanho mínimo da senha não é imposto (N-9) |
+| P1 | Painel expõe telefone/endereço de qualquer dia | PARCIAL | `api/painel.js:223,233-234`: `?dia=` livre, limitado só pela retenção (90 dias); telefone completo na tela |
+| P1 | POST do painel sem CSRF | RESOLVIDO | `api/painel.js:173-185` (token HMAC por cliente + Origin/Sec-Fetch-Site), `:256`; `n` validado `:258`; status só pelas transições de `PROXIMOS` `:154,261` |
+| P1 | Retenção de 90 dias sem decisão | PARCIAL | agora configurável por cliente (`lib/store.js:39-42`, `config.js:352`), mas o padrão segue 90 e ninguém decidiu |
+| P1 | Token temporário da Meta | ABERTO (Thiago) | variável `WHATSAPP_TOKEN` / `WA_TOKEN__<SLUG>` |
+| P2 | Log com dado pessoal | RESOLVIDO | `lib/log.js`; todos os `log(...)` só levam slug, número do pedido e código de erro (`api/webhook.js:34,41,46,48,55,65,72,89,91,104,114,117,123,136`; `api/painel.js:268`). `lib/wa.js:202` não inclui corpo da resposta da Meta |
+| P2 | Webhook sempre 200 e pedido perdido em falha | ABERTO | `api/webhook.js:123,138`; falha só vai ao log, sem contador nem aviso (N-2) |
+| P2 | Deduplicação marca antes de concluir | ABERTO | `api/webhook.js:73` + `lib/store.js:59` (TTL agora 7 dias; a marca não é liberada se o processamento falhar) |
+| P2 | `VERIFY_TOKEN` com `===` | ABERTO (baixo) | `api/webhook.js:13` |
+| P2 | Sem limite de taxa por telefone | ABERTO | nenhum limite em `processarMensagem` (`api/webhook.js:70-109`); só o aviso de atendente tem trava de 10 min (`lib/store.js:67`) |
+| P2 | Redis sem separação por cliente | PARCIAL | prefixo `t:<slug>:` obrigatório e validado (`lib/store.js:32,40-41`), teste de isolamento existe; mesmo banco/token Redis para todos (N-5) |
+| P3 | Sem cabeçalhos de segurança | ABERTO | `vercel.json:6` só tem `X-Robots-Tag`. Painel tem `Cache-Control: no-store` (`api/painel.js:204`) |
+| P3 | `meta refresh` com dado em tela | ABERTO (aceito) | `api/painel.js:240` (60 s) |
+| P3 | Segredo colado no repositório | PARCIAL | `.gitignore` cobre `.env*`; varredura do histórico (23 commits, todas as branches) sem segredo; secret scanning do GitHub ainda precisa ser ativado pelo Thiago |
+| P3 | Fallback em memória sem erro (achado 10 da seção 3 antiga) | ABERTO, subiu para P1 | `lib/store.js:5-13`, ver N-1 |
 
-Pontos já corretos: assinatura HMAC-SHA256 com `timingSafeEqual` quando o segredo existe; `Cache-Control: no-store` e `noindex` no painel; escape de HTML; `rel="noopener"` nos links; credenciais lidas de variáveis de ambiente; bot ignora mensagens da própria distribuidora; sem `PAINEL_SENHA` o painel nega acesso (falha fechada).
+### 1.2 Achados novos
 
-Observação sobre o `dia` do painel: o parâmetro é validado por regex (bom). O `n` do POST não é validado como inteiro, mas só serve de chave `p:<n>` no Redis; baixo risco.
+| Prio | Id | Achado | Onde | Correção proposta |
+|---|---|---|---|---|
+| P1 | N-1 | Sem Redis configurado, em produção, o bot "funciona" na memória da função: perde pedidos, sessão, deduplicação, limite de senha e apagamento sem nenhum erro. Um `KV_REST_API_*` esquecido ou com nome errado derruba toda a proteção em silêncio | `lib/store.js:5-13,19-30` | Em `VERCEL_ENV=production` (ou `NODE_ENV=production`), `cmd()` lança erro se faltar URL/token; webhook e painel respondem 503 e logam `redis_ausente`. Teste novo |
+| P1 | N-2 | Falha ao processar uma mensagem (Redis fora, exceção) é engolida: cliente fica sem resposta e, como o id da mensagem já foi marcado, a repetição da Meta é descartada. O pedido some sem alerta | `api/webhook.js:73,123,138` | Liberar a marca `m:<id>` no `catch` (ou marcar só ao fim); somar contador `erro_processar` do dia e mostrar no painel como o `aviso_falhou`; responder ao cliente "tive um problema, mande *oi* de novo" quando o envio ainda for possível |
+| P2 | N-3 | Sem limite de volume por contato: um contato (ou número descartável) manda mensagens sem parar, cada uma gera resposta paga/ocupa Redis; também pode confirmar vários pedidos falsos seguidos, cada um avisa a equipe | `api/webhook.js:70-109`, `lib/store.js` | Contador por telefone (ex.: 30 mensagens/10 min, 5 pedidos/dia) com `INCR`+`EXPIRE`; acima disso, silêncio e log `limite_contato`. Valores a definir com o Thiago |
+| P2 | N-4 | "Apagar meus dados" deixa rastros ou depende de índice: (a) só anonimiza pedidos listados em `c:<tel>:p`, criado só a partir desta versão; pedidos antigos sem índice ficam com dado pessoal; (b) `m:<wamid>`, `w:<wamid>` e `pk:<chave>` (até 7 dias/24 h) não são removidos; o wamid pode conter o número do remetente [A CONFIRMAR, sem fonte oficial]; (c) `rl:<hash do IP>` guarda hash de IP por 15 min; (d) o aviso à equipe e o modelo já enviados no WhatsApp da distribuidora ficam fora do alcance do bot | `lib/store.js:59,62,89-99,104`, `api/webhook.js:80-85` | (a) em produção real não há pedido antigo; ao ir para cliente real, o índice já existe. (b) aceitável com prazo curto; documentar no aviso/contrato. (d) já descrito em 4.5 item 6: dizer ao cliente final que a cópia no WhatsApp da loja é da loja |
+| P2 | N-5 | Todos os clientes compartilham o mesmo token do Redis, o mesmo projeto Vercel, o mesmo `APP_SECRET` (um só: não funciona com apps Meta diferentes) e, por padrão, o mesmo `WHATSAPP_TOKEN` (`lib/clientes.js:178`). Vazou um, vazam todos. Prefixo evita erro de código, não vazamento de credencial. CLAUDE.md regra 3 aceita "namespace por cliente"; para clientes com controladores diferentes e dado real, o risco residual é decisão do Thiago | `lib/clientes.js:178`, `lib/store.js:5-6`, `api/webhook.js:129` | Para o 1º cliente real que não seja da Bravo: token de Meta próprio (`WA_TOKEN__<SLUG>` obrigatório, sem fallback para o geral) e banco Redis separado, ou aceitar por escrito no contrato. Manter o app Meta só com administradores da Bravo (quem tem o `APP_SECRET` forja payload de qualquer cliente) |
+| P2 | N-6 | Painel: sem `X-Frame-Options`/CSP, a página autenticada pode ser embutida em outro site (clickjacking sobre botões Saiu/Entregue/Cancelar, que também mandam WhatsApp ao cliente). O token CSRF não protege contra isso | `vercel.json:6`, `api/painel.js:204` | Cabeçalhos em `vercel.json`: `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`. Remover `target=_blank` sem `noreferrer` não é necessário com a política acima |
+| P2 | N-7 | Aviso de privacidade sem contato nem link: a Meta e a LGPD (art. 9) esperam identificação do controlador e canal do titular. Hoje o texto só diz "escreva apagar meus dados" | `clientes/distribuidora-teste/config.js:353`, `lib/textos.js:268` | Preencher `privacidade.contato` e `privacidade.link` antes de cliente real; fazer `validarCliente` recusar cliente com `ativo !== false` e sem esses dois campos quando `VERCEL_ENV=production`. Falta página de política (Thiago + advogado) |
+| P2 | N-8 | Texto livre do cliente (nome, endereço, referência, troco) sem limite de tamanho e reenviado à equipe com `preview_url` ligado: um link plantado em "referência" vira prévia clicável no WhatsApp da loja (phishing contra a equipe); sessão e pedido crescem sem teto | `lib/fluxo.js` etapas `endereco`/`referencia`/`troco`/`nome`; `api/webhook.js:31` | Cortar em 200 caracteres (nome 60, troco 20); remover `preview: true` do aviso de pedido ou só ligá-lo no link do painel; opcional: tirar URLs do texto livre |
+| P2 | N-9 | Tamanho da senha do painel (20+) é só texto de documentação; nada impede `PAINEL_SENHA=123` | `lib/clientes.js:182`, `api/painel.js:164-171` | `autorizado` recusa (e loga `senha_fraca`) se `senha().length < 20`; teste novo. Gerar a senha (gerenciador de senhas) e nunca reaproveitar entre clientes |
+| P3 | N-10 | Painel confirma se um slug existe (404 x 401) e `/painel` redireciona para o slug do cliente padrão. Revela nomes de clientes a quem testa slugs | `api/painel.js:208-215` | Responder 401 igual para slug desconhecido sem credencial; e `/painel` sem slug sem redirecionar para cliente real |
+| P3 | N-11 | `/painel/<slug>` continua servindo dados de cliente com `ativo: false` | `lib/clientes.js:161` (`clientePorSlug` não filtra `ativo`) | Filtrar `ativo !== false` no painel ou exigir só leitura |
+| P3 | N-12 | `validarCliente` não impede que dois clientes apontem para a mesma variável de senha/equipe/Pix (senha única entre clientes; o `phoneId` repetido já falha fechado em `lib/clientes.js:165-171`) | `lib/clientes.js:131-158` | Teste/validação: nomes `env.senhaPainel` e `env.equipe` distintos entre clientes ativos |
+| P3 | N-13 | Painel sem registro de quem mudou o status (senha compartilhada) e sem logout; limite de senha por IP: IPv6 pode girar de endereço e o hash do IP não tem sal | `api/painel.js:188-191,262` | Aceitável no teste. Para produção: log `status_alterado` (pedido, status; sem IP). Limite por /64 para IPv6. Confirmar que a Vercel sobrescreve `X-Forwarded-For` com o IP real [A CONFIRMAR em vercel.com/docs/headers/request-headers]; o código usa o primeiro item (`api/painel.js:189`), correto só se a Vercel substitui o cabeçalho |
+| P3 | N-14 | Exceção em `GET /painel` (Redis fora) não é tratada; a mensagem do Upstash (`redis: ...`) cai no log da Vercel e a página dá 500 genérico. Chaves têm telefone, e erros do Redis podem citá-las | `lib/store.js:16`, `api/painel.js:219-248` | `try/catch` no GET/POST do painel com `log("erro_painel", {codigo})` e página "tente de novo"; em `cmd()` lançar erro sem repetir o texto do Redis. `fetch` do Redis sem `AbortSignal.timeout` (:14) |
+| P3 | N-15 | Node `>=20` em `package.json:6`: o Node 20 saiu de suporte em abril de 2026 [A CONFIRMAR em nodejs.org/en/about/previous-releases e na lista de runtimes da Vercel]. Não há dependências npm (nada a auditar), então o risco é só o runtime | `package.json:6` | Subir para 22 (ou 24) e conferir em Vercel › Settings › Node.js Version |
+| P3 | N-16 | Direito de acesso/portabilidade (art. 18, II e V) não tem comando; só apagar | `lib/fluxo.js` | Atender manualmente (4.5) até existir comando "meus dados" |
+
+### 1.3 O que foi verificado e está correto
+- **Isolamento entre clientes:** o cliente vem só de `value.metadata.phone_number_id` (`api/webhook.js:113`) depois da assinatura; id desconhecido, inativo ou repetido em dois clientes = ignorado (`lib/clientes.js:165-171`). Forjar um `phone_number_id` exige o `APP_SECRET` (assinatura cobre o corpo inteiro). Todas as chaves do Redis passam por `k()` com prefixo `t:<slug>:` e o slug é validado (`lib/store.js:32,40-41`); slug não aceita ":" nem maiúsculas, então `t:a:` e `t:a-b:` nunca colidem. Painel: slug do caminho com regex `[a-z0-9-]+` e busca exata na lista (`api/painel.js:160,214`); a senha, o token CSRF e o limite de tentativas são por cliente (`:176,193`), então a senha de A não abre B. Pedido `n` é sequência por cliente (`pedido:seq` com prefixo).
+- **Injeção em HTML do painel:** todo valor vindo do cliente passa por `esc()` (`api/painel.js:150`): nome, telefone, endereço, referência, troco, agendado, status, links (`:231-235`). `mapa` é montado pelo servidor (`lib/fluxo.js` `mapa()`), começa em `https://`. Os demais interpolados (`n`, `dia`, `slug`, totais) são número, regex ou cadastro. Nome da loja escapado no `<title>` e `<h1>`. Sem JavaScript na página. Falta só a CSP como defesa em profundidade (N-6).
+- **Arquivos públicos (testado no ar com GET):** `/` 404; `/robots.txt` 200; `/lib/store.js`, `/clientes/distribuidora-teste/config.js`, `/package.json`, `/vercel.json`, `/.vercelignore`, `/LEIA.md`, `/test/...`, `/scripts/...`, `/.git/config` todos 404. `GET /api/webhook` sem token = 403, com token errado = 403. `/painel` = 302, `/painel/distribuidora-teste` sem senha = 401 com `WWW-Authenticate`, `/painel/x` = 404, `/painel/..%2fapi` = 404. POST sem assinatura = 503 (variáveis ainda não colocadas). Vercel já manda HSTS.
+- **Segredos:** nenhum segredo no código, nos testes nem no histórico git; config do cliente só tem nomes de variáveis (`lib/clientes.js:178-182` lê pelo nome).
+- **Logs:** ver tabela 1.1; nenhuma linha registra telefone, nome, endereço, texto ou chave Pix.
+- **Templates/avisos:** o modelo `aviso_novo_pedido` leva só número, nome, total e link do painel (`api/webhook.js:43`); sem endereço nem telefone. O texto livre à equipe leva nome, telefone, endereço (necessário para entregar, vai ao WhatsApp da própria loja, controladora). O cliente nunca recebe dado de outro cliente final.
+- **Aviso de privacidade:** aparece na 1ª mensagem de cada contato por `retencaoDias` e some quando a pessoa pede para apagar.
+- **Dependências:** `package.json` sem `dependencies`; nada a atualizar ou auditar.
 
 ## 2. Inventário de segredos
+
+Atualização do motor multi-cliente: as variáveis por cliente têm nome `WA_PHONE_ID__<SLUG>`, `WA_TOKEN__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (o cliente `distribuidora-teste` aceita também os nomes antigos `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`). `WHATSAPP_TOKEN` é o token geral usado quando o cliente não tem o seu (`lib/clientes.js:178`); `VERIFY_TOKEN`, `APP_SECRET` e o Redis são únicos do deploy. O `PIX_CHAVE` é lido por `ctx.pixChave()` (`lib/clientes.js:181`), não existe `lib/catalogo.js`. Variáveis ainda não colocadas no deploy de teste (webhook 503).
 
 Regra geral: todos ficam só nas variáveis de ambiente da Vercel (projeto do cliente). Quem cola é o Thiago. Nunca em arquivo, commit, diário, chat ou print. Se alguém colar um segredo em qualquer lugar: avisar, não usar, pedir revogação imediata.
 
@@ -53,18 +87,23 @@ Boas práticas:
 - Acesso à Vercel, Meta e Upstash com autenticação em dois fatores, na conta da Bravo.
 - Quem entra ou sai da equipe: revisar acessos e trocar `PAINEL_SENHA`.
 
-## 3. Achados detalhados (código atual)
+## 3. Detalhes dos achados que pedem mais explicação
 
-1. **`APP_SECRET` opcional** (`assinaturaOk`: `if (!secret) return true`). Em produção equivale a webhook aberto. Correção: retornar `false` quando ausente, exceto com variável explícita `PERMITIR_SEM_ASSINATURA=1` só em ambiente de teste. Verificar que o corpo bruto (`request.text()`) é o usado no HMAC: está correto.
-2. **Painel, autenticação.** Usuário é ignorado; só a senha conta. `pass === senha` não é comparação em tempo constante e a divisão por `:` quebra senhas que contenham `:` (usa só o 2º pedaço; senha com `:` nunca bate). Sem limite de tentativas: força bruta possível. Correção: comparar hashes SHA-256 com `timingSafeEqual`; contador de falhas por IP no Redis (ex.: 5 em 15 min, bloqueio de 15 min); exigir senha aleatória de 20+ caracteres; usar `split(":").slice(1).join(":")`.
-3. **Painel, CSRF.** O POST muda o status do pedido. Com Basic auth o navegador já tem a credencial em cache e a envia em requisições de outro site (CSRF clássico funciona com Basic auth). Não mitiga. Impacto: marcar pedido como cancelado/entregue por engano ou de má-fé. Correção: validar `Origin`/`Sec-Fetch-Site`, ou token por sessão no formulário. Adicionar `SameSite` não se aplica (não há cookie).
-4. **Exposição de dados no painel.** Lista nome, telefone completo, endereço, referência, link de mapa com coordenadas. É necessário para entregar, mas deve ser só para a equipe da distribuidora. Sugestões: sem `?dia=` arbitrário (limitar a 7 a 30 dias), sem indexação (já há `noindex`), nunca compartilhar a senha por WhatsApp em grupo.
-5. **Logs.** `console.error("aviso distribuidora falhou", to, err.message)` registra o telefone da distribuidora. `console.error("erro ao processar", err)` pode registrar pilha com trechos de dados. Mensagem de erro da Meta (`j.error.message`) normalmente não traz o conteúdo da mensagem, mas [A CONFIRMAR]. Política: logs sem dado pessoal; revisar o painel de logs da Vercel e a retenção do plano [A CONFIRMAR].
-6. **Deduplicação.** Atômica e com TTL de 24 h: boa contra reenvios da Meta. Risco residual descrito na tabela (marca antes de concluir).
-7. **Webhook sempre 200.** Decisão correta contra loops, mas exige monitoramento próprio. Também: o processamento é síncrono dentro da requisição; se a Meta cobrar resposta rápida, falhas de latência podem gerar reenvios (a deduplicação cobre) [prazo exato de timeout: A CONFIRMAR em developers.facebook.com].
-8. **Mensagem sem verificação de tipo.** `lerEntrada` lê só `messages[0]`; lotes com várias mensagens perdem as demais. Não é segurança, mas é perda de dado; passar ao dev-bots.
-9. **Dados pessoais no aviso à distribuidora.** O texto de pedido vai para o WhatsApp da distribuidora (nome, endereço). Esperado, mas depende de os números em `DISTRIBUIDORA_WA` serem só de pessoas autorizadas.
-10. **Fallback em memória** (`store.js` sem variáveis): em produção, falta de variável faz o bot "funcionar" sem persistir nada e sem erro. Correção: em produção (`VERCEL_ENV=production`) lançar erro se o Redis não estiver configurado.
+### 3.1 Falha silenciosa (N-1 e N-2)
+`cmd()` (`lib/store.js:10-18`) decide pela presença das variáveis do Redis: se não existirem, usa `Map` em memória. Na Vercel cada execução pode ser outra instância, então sessão, deduplicação, limite de senha e apagamento "funcionam" só às vezes. Em produção isso tem de ser erro. Em paralelo, `processarMensagem` marca o id da mensagem (`:73`) antes de tudo; se algo depois falhar, o `catch` de `:123` só loga e a Meta, ao reenviar, é descartada como "repetida". Resultado combinado: um Redis instável faz o pedido sumir sem que ninguém saiba. Correção em duas partes (liberar a marca no erro e contar o erro do dia), mais o alerta no painel.
+
+### 3.2 Painel
+Autenticação, limite e CSRF estão corretos. O que falta é defesa em profundidade (cabeçalhos, N-6), senha mínima (N-9), tratar exceções (N-14) e a política de exposição: telefone completo e `?dia=` de até 90 dias para quem tem a senha. Opções: mascarar o telefone na lista (o botão WhatsApp já abre o contato) e limitar a 7 dias. Decisão do Thiago com o cliente.
+
+### 3.3 Apagar meus dados (como funciona hoje)
+1. O cliente escreve "apagar meus dados" (variações em `RE_APAGAR`); o bot pergunta e só apaga com "Sim, apagar". A identidade é o próprio número do WhatsApp.
+2. `apagarTitular` (`lib/store.js:89-99`) lê o índice `c:<tel>:p`, e para cada pedido cujo telefone confere apaga nome, telefone, endereço, referência, localização, mapa e troco, mantendo itens, total e datas, e marca `anonimizadoEm`. Depois remove sessão (`s:`), marca de pedido em andamento (`sx:`), marca de contato (`c:<tel>:v`), índice (`c:<tel>:p`) e trava de atendente (`at:`).
+3. O painel mostra "Dados pessoais apagados a pedido do cliente" e o bot não avisa mais o cliente sobre status desse pedido (telefone vazio).
+4. Não sobra dado pessoal em: índice do dia `d:<dia>` (só números de pedido), contadores `f:` (só contagem), `pedido:seq`.
+5. O que sobra e por quê: ver N-4 (ids de mensagem por até 7 dias, `pk:` por 24 h, hash de IP por 15 min, cópias já enviadas ao WhatsApp da loja e à Meta).
+
+### 3.4 Dedução de custo/abuso (N-3)
+Cada mensagem recebida gera pelo menos uma mensagem enviada. Hoje a janela de 24 h aberta pelo cliente torna a resposta de serviço, mas preço e limite são [A CONFIRMAR em developers.facebook.com/docs/whatsapp/pricing]. Um limite por contato protege custo, Redis e a equipe.
 
 ## 4. LGPD (Lei 13.709/2018)
 
@@ -93,31 +132,28 @@ Mostrar na primeira mensagem de cada cliente novo (e ao pedir endereço), sem bl
 
 > Olá! Sou o assistente de pedidos da *[Nome da distribuidora]*. Para entregar, vou guardar seu nome, telefone, endereço e pedido por até *[30/90] dias*, só para atender você. Não vendemos seus dados. Para ver, corrigir ou apagar, é só escrever *apagar meus dados* ou falar com *[contato do responsável]*. Política completa: *[link]*.
 
-Pendências para implementar (dev-bots, após OK do Thiago): comando "apagar meus dados"; página de política de privacidade por cliente (link exigido pela Meta para o app, [A CONFIRMAR]).
+Status: o aviso e o comando "apagar meus dados" JÁ estão implementados (`lib/fluxo.js`, `lib/textos.js:268-271`); o aviso sai na 1ª mensagem do contato e inclui o prazo de retenção. Pendências: preencher `privacidade.contato` e `privacidade.link` por cliente e publicar a página de política (Thiago + advogado; link exigido pela Meta para o app, [A CONFIRMAR]).
 
-### 4.4 Retenção
+### 4.4 Retenção (conforme `lib/store.js`)
 | Dado | Hoje | Proposta |
 |---|---|---|
-| Sessão da conversa | 2 h (TTL no Redis) | manter 2 h |
-| Pedido (`p:<n>`) e índice do dia (`d:<dia>`) | 90 dias | definir com a distribuidora; sugestão 30 dias para o dado pessoal; manter só total/itens agregados por mais tempo, sem telefone/endereço |
-| Marca de mensagem processada (`m:<id>`) | 24 h | manter |
-| Logs da Vercel | [A CONFIRMAR plano] | sem dado pessoal nos logs |
+| Sessão da conversa (`s:`) | 2 h | manter 2 h |
+| Pedido (`p:<n>`), índice do dia (`d:<dia>`), índice do contato (`c:<tel>:p`) e marca de contato (`c:<tel>:v`) | `retencaoDias` por cliente, padrão 90, contados da criação (mudar status não renova) | definir com a distribuidora; sugestão 30 dias para o dado pessoal; manter só total/itens agregados por mais tempo |
+| Marca de mensagem processada (`m:`), envios (`w:`) | 7 dias | manter (a Meta pode reenviar por até 7 dias, `docs/integracoes.md` §1.1) |
+| Trava de pedido (`pk:`), pedido em andamento (`sx:`) | 24 h | manter |
+| Contadores do dia (`f:`) | 90 dias | sem dado pessoal; manter |
+| Limite de senha (`rl:`) | 15 min | manter (hash de IP) |
+| Logs da Vercel | [A CONFIRMAR plano] | sem dado pessoal nos logs (verificado no código) |
 | Backups do Upstash | [A CONFIRMAR] | verificar se existem e por quanto tempo |
-| Contador `pedido:seq` | sem prazo | não é dado pessoal |
 
-### 4.5 Direitos do titular e apagamento (procedimento)
+### 4.5 Direitos do titular e apagamento
 Direitos (art. 18): confirmação, acesso, correção, anonimização/eliminação, portabilidade, informação, revogação. Prazo de resposta: [A CONFIRMAR regulamento da ANPD; a lei fala em formato simplificado imediato ou declaração completa em até 15 dias].
-Procedimento proposto (manual, até existir comando automático):
-1. Pedido chega ao responsável da distribuidora (controlador), que avisa a Bravo.
-2. Confirmar identidade: o pedido vem do próprio número do WhatsApp.
-3. Bravo localiza as chaves no Redis do cliente: `s:<telefone>` e os pedidos `p:<n>` com esse telefone (varrer `d:<dia>` dos últimos 90 dias).
-4. Apagar (`DEL`) ou anonimizar o pedido (manter itens/total, remover nome, telefone, endereço, mapa).
-5. Registrar a solicitação (data, tipo, quem executou) em local sem dado pessoal; responder ao titular.
-6. Lembrar: mensagens já enviadas ficam também no WhatsApp do cliente e do número da distribuidora; a Bravo não controla isso.
-Melhoria: comando `apagar meus dados` no fluxo e script de busca por telefone.
+- **Apagar/anonimizar:** automático pelo comando "apagar meus dados" (detalhe em 3.3). Fora do bot, se o pedido chegar ao responsável da distribuidora: Bravo roda o mesmo procedimento (`apagarTitular`) com o telefone, registra data/tipo/quem executou sem dado pessoal e responde ao titular.
+- **Acesso, correção, portabilidade:** manuais (N-16). Pedido vem do próprio número; a Bravo exporta os pedidos do índice `c:<tel>:p` e envia ao titular.
+- Lembrar: mensagens já enviadas ficam no WhatsApp do cliente, no da distribuidora e na Meta; a Bravo não controla isso.
 
 ### 4.6 Separação por cliente
-- Um projeto Vercel, um app/número Meta e um banco (projeto Upstash/Postgres) por cliente. Prefixo de chave no mesmo banco não é suficiente como separação de dados de clientes diferentes (regra 3 do CLAUDE.md).
+- Hoje: um deploy, um banco Redis e um `APP_SECRET` para todos os clientes, com prefixo `t:<slug>:` em toda chave (regra 3 do CLAUDE.md aceita namespace). Isso cobre erro de código (verificado, 3.1 e 1.3), não vazamento de credencial (N-5). Para cliente real de outro controlador: token Meta e, de preferência, banco/projeto Vercel próprios, ou risco aceito por escrito.
 - Variáveis, `PAINEL_SENHA` e `DISTRIBUIDORA_WA` distintos por cliente.
 - Nada de dado de cliente real em ambiente de teste ou no repositório. O repositório do Caio e o banco `caiomedeiros-plataforma-dev` ficam totalmente fora.
 - Upstash/Vercel são operadores/subprocessadores; região dos dados: [A CONFIRMAR]. Transferência internacional (art. 33) pode se aplicar se servidores estiverem fora do Brasil [A CONFIRMAR com advogado]. A Meta também trata dados fora do Brasil.
@@ -173,22 +209,31 @@ Marcar cada item com data e responsável no diário.
 - [ ] Secret scanning ativo no repositório; histórico do git conferido
 - [ ] `VERIFY_TOKEN` e `PAINEL_SENHA` aleatórios e longos; datas de rotação anotadas
 
-**Código (correções P0 e P1 aplicadas e testadas)**
-- [ ] Webhook falha fechado sem `APP_SECRET`
-- [ ] Painel: comparação constante, limite de tentativas, proteção CSRF, cabeçalhos de segurança, janela de dias limitada
-- [ ] Redis obrigatório em produção (sem fallback em memória)
-- [ ] Logs sem dado pessoal
-- [ ] Limite de taxa por telefone
-- [ ] Teste de assinatura inválida, repetição de mensagem e falha do Redis (qa-bots)
+**Código**
+- [x] Webhook falha fechado sem `APP_SECRET` (`api/webhook.js:129-132`, testado)
+- [x] Painel: comparação constante, limite de tentativas, CSRF
+- [x] Logs sem dado pessoal
+- [x] Aviso de privacidade e "apagar meus dados" implementados
+- [x] Isolamento por prefixo `t:<slug>:` testado
+- [ ] N-1: Redis obrigatório em produção (sem fallback em memória)
+- [ ] N-2: falha ao processar não perde o pedido (liberar marca, contador, alerta)
+- [ ] N-3: limite de mensagens e pedidos por telefone
+- [ ] N-6: cabeçalhos de segurança no `vercel.json` (frame, CSP, nosniff, referrer)
+- [ ] N-8: limite de tamanho do texto livre e sem prévia de link no aviso à equipe
+- [ ] N-9: senha do painel com mínimo de 20 caracteres imposto
+- [ ] N-7: `privacidade.contato` e `privacidade.link` obrigatórios
+- [ ] Janela do `?dia=` e máscara de telefone no painel (decisão do Thiago)
+- [ ] Teste de falha do Redis e de repetição após erro (qa-bots)
+- [ ] Node 22 ou mais novo (N-15)
 
 **LGPD**
 - [ ] Contrato/termo de tratamento de dados assinado com a distribuidora (advogado)
 - [ ] Controlador, contato do responsável e encarregado definidos
 - [ ] Aviso de privacidade no início da conversa implementado
-- [ ] Retenção definida e aplicada (pedidos, backups, logs)
-- [ ] Procedimento de apagamento testado com dado fictício
+- [ ] `retencaoDias` do cliente definido com a distribuidora; backups e logs verificados
+- [ ] Apagamento testado ponta a ponta no ar com número de teste e dado fictício (os testes automáticos já cobrem o código)
 - [ ] Plano de incidente escrito
-- [ ] Banco, projeto Vercel e app Meta exclusivos do cliente
+- [ ] Token Meta próprio do cliente; banco/projeto separados ou risco de credencial compartilhada aceito por escrito (N-5)
 - [ ] Região/transferência internacional avaliada [A CONFIRMAR]
 
 **Operação**
@@ -201,8 +246,10 @@ Marcar cada item com data e responsável no diário.
 ## 8. Depende do Thiago
 1. Consulta à Meta/parceiro sobre GLP e água (P0) e decisão sobre plano B.
 2. Colar todos os segredos na Vercel; ativar 2FA; criar Usuário do Sistema.
-3. Aprovar as correções de código P0/P1 para o dev-bots aplicar.
+3. Aprovar as correções de código N-1, N-2, N-3, N-6, N-7, N-8, N-9 para o dev-bots aplicar (P1 e P2 desta revisão).
 4. Contratar advogado para contrato de tratamento, base legal e aviso de privacidade.
 5. Definir retenção com a distribuidora e quem é o responsável por apagamentos.
 6. Aprovar custos (Vercel comercial, Upstash, Meta).
 7. Caio: qualquer decisão sobre o escritório.
+8. Ativar secret scanning no GitHub e conferir o Node da Vercel (22 ou mais).
+9. Decidir: janela de dias e máscara de telefone no painel; limites por contato; banco/token separado por cliente (N-5).
