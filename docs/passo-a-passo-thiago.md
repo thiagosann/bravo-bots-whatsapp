@@ -5,7 +5,7 @@
 > Fontes da Meta: `docs/integracoes.md` (todas oficiais, consultadas em 01/12/2026).
 
 Projeto na Vercel: **bot-distribuidora-teste** (time Bravo Home) · Settings › Environment Variables.
-Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel`.
+Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste` (o `/painel` redireciona).
 
 ---
 
@@ -58,7 +58,7 @@ Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · 
 - [ ] Chip ativo num celular qualquer, **sem instalar WhatsApp nele** (número que já está no WhatsApp não pode ser registrado sem antes ser apagado).
 - [ ] Meta › WhatsApp › API Setup (ou WhatsApp Manager) › **Add phone number** › nome de exibição (nome do negócio, ex.: "Distribuidora X") › receber o código por **SMS ou ligação** › confirmar.
 - [ ] Aguardar o nome de exibição ser aprovado e o número ficar **Connected**.
-- [ ] Trocar `WHATSAPP_PHONE_ID` na Vercel pelo ID do número novo (ou criar a variável do cliente, conforme `docs/clientes.md`).
+- [ ] Trocar `WHATSAPP_PHONE_ID` na Vercel pelo ID do número novo (distribuidora-teste) — ou, para um cliente novo, criar `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>` e `PAINEL_SENHA__<SLUG>` (opcionais `PIX_CHAVE__<SLUG>`, `WA_TOKEN__<SLUG>`), conforme `docs/clientes.md`.
 
 ### 8. Token permanente
 - [ ] business.facebook.com › Configurações do negócio › **Usuários do sistema** › Adicionar (função *Funcionário*) › Atribuir ativos: o app e a conta do WhatsApp.
@@ -70,12 +70,17 @@ Serve para o aviso chegar à equipe mesmo quando o celular da equipe não falou 
   - Categoria: **Utilidade** (Utility) · Nome: `aviso_novo_pedido` · Idioma: **Português (BR)** (`pt_BR`)
   - Corpo (copie exatamente):
     ```
-    Novo pedido #{{1}} recebido de {{2}}. Total: {{3}}. Veja os detalhes no painel: {{4}}
+    Novo pedido #{{1}} recebido pelo WhatsApp.
+    Cliente: {{2}}
+    Total: {{3}}
+    Veja o endereço e os itens no painel: {{4}}
+    Atualize o status no painel quando o pedido sair para entrega.
     ```
-  - Exemplos para a Meta: `{{1}}` = 15 · `{{2}}` = Maria · `{{3}}` = R$ 124,00 · `{{4}}` = https://bot-distribuidora-teste.vercel.app/painel
+  - Exemplos para a Meta: `{{1}}` = 15 · `{{2}}` = Maria · `{{3}}` = R$ 124,00 · `{{4}}` = https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste
 - [ ] Aguardar **Aprovado** (até 24 h). Sem conteúdo promocional, senão vira Marketing (≈ 9× mais caro).
 
 ### 10. Dados do cliente real
+- [ ] **Horário de funcionamento real**: hoje está de exemplo (seg–sáb 07:00–20:00, dom 08:00–12:00); fora dele o bot avisa "fechado" e aceita pedido agendado.
 - [ ] Mandar para a equipe (pode ser numa planilha ou foto): produtos e preços, taxa de entrega, bairros atendidos, horário de funcionamento, formas de pagamento, chave Pix, celulares que recebem pedidos, nome que aparece no WhatsApp.
 - [ ] Combinar com o cliente o prazo de guarda dos dados (proposta: pedido completo 90 dias; depois só anônimo) e o termo de tratamento de dados (LGPD; idealmente revisado por advogado).
 
