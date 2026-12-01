@@ -1,4 +1,7 @@
 {
-  "rewrites": [{ "source": "/painel", "destination": "/api/painel" }],
+  "rewrites": [
+    { "source": "/painel", "destination": "/api/painel" },
+    { "source": "/painel/:slug", "destination": "/api/painel?c=:slug" }
+  ],
   "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }]
 }

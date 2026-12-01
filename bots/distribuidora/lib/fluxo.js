@@ -1,77 +1,81 @@
-// Roteiro do atendimento. Função pura: recebe a sessão e a mensagem, devolve a nova sessão,
-// as respostas ao cliente e, quando confirmado, o pedido pronto.
+// Roteiro genérico do atendimento. Função pura: recebe a sessão, a mensagem e a config do cliente e devolve
+// a nova sessão, as respostas e, quando confirmado, o pedido pronto. Nada aqui conhece um cliente específico.
 import crypto from "node:crypto";
-import { LOJA, PRODUTOS, PAGAMENTOS, brl } from "./catalogo.js";
+import { TEXTOS_PADRAO, preencher } from "./textos.js";
 
+export const brl = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 const txt = (texto) => ({ tipo: "texto", texto });
-const prod = (id) => PRODUTOS.find(p => p.id === id);
+const prod = (cfg, id) => cfg.produtos.find(p => p.id === id);
+const T = (cfg, chave, vars = {}) => preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { loja: cfg.nome, ...vars });
 
 export function novaSessao() { return { etapa: "inicio", itens: [], atualizado: Date.now() }; }
 
 // A lista da Meta aceita no máximo 10 linhas no total: até 9 produtos + "Falar com atendente" (sempre visível,
 // em seção própria). Produtos além do 9º só são achados digitando o nome.
 export const MAX_PRODUTOS_LISTA = 9;
-export function menuProdutos(saud) {
+export function menuProdutos(cfg, saud) {
   return {
     tipo: "lista", botao: "Ver produtos",
-    texto: `${saud ? `Olá! 👋 Aqui é a ${LOJA.nome}.\n` : ""}O que você precisa hoje? Toque em *Ver produtos* e escolha.`,
+    texto: `${saud ? T(cfg, "saudacao") + "\n" : ""}${T(cfg, "perguntaProduto")}`,
     secoes: [
-      { titulo: "Produtos", itens: PRODUTOS.slice(0, MAX_PRODUTOS_LISTA).map(p => ({ id: "prod:" + p.id, titulo: p.nome.slice(0, 24), desc: brl(p.preco) })) },
+      { titulo: "Produtos", itens: cfg.produtos.slice(0, MAX_PRODUTOS_LISTA).map(p => ({ id: "prod:" + p.id, titulo: p.nome.slice(0, 24), desc: brl(p.preco) })) },
       { titulo: "Atendimento", itens: [{ id: "atend", titulo: "Falar com atendente", desc: "Uma pessoa responde você" }] },
     ],
   };
 }
 const perguntaQtd = (p) => ({ tipo: "botoes", texto: `*${p.nome}* (${brl(p.preco)} cada).\nQuantos? Toque abaixo ou digite o número.`, botoes: [{ id: "q:1", titulo: "1" }, { id: "q:2", titulo: "2" }, { id: "q:3", titulo: "3" }] });
-const perguntaMais = (s) => ({ tipo: "botoes", texto: `Anotado:\n${linhasItens(s)}\n\nQuer mais algum produto?`, botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] });
-const perguntaEndereco = () => txt("📍 Qual o endereço de entrega?\nEscreva *rua, número e bairro*, ou mande a sua *localização* pelo clipe 📎 → Localização.");
+const perguntaMais = (s, cfg) => ({ tipo: "botoes", texto: `Anotado:\n${linhasItens(s, cfg)}\n\nQuer mais algum produto?`, botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] });
+const perguntaEndereco = (cfg) => txt(T(cfg, "perguntaEndereco") + (cfg.entrega?.area ? `\nAtendemos: ${cfg.entrega.area}.` : ""));
 const perguntaRef = () => ({ tipo: "botoes", texto: "Tem um ponto de referência? (ex.: casa azul, perto da escola). Escreva ou toque em Pular.", botoes: [{ id: "ref:pular", titulo: "Pular" }] });
-const perguntaPag = (s) => ({ tipo: "botoes", texto: `Total: *${brl(total(s))}*${LOJA.taxaEntrega ? ` (com entrega de ${brl(LOJA.taxaEntrega)})` : ""}.\nComo vai pagar?`, botoes: PAGAMENTOS.map(p => ({ id: "pag:" + p.id, titulo: p.nome })) });
+const perguntaPag = (s, cfg) => ({ tipo: "botoes", texto: `Total: *${brl(total(s, cfg))}*${taxa(cfg) ? ` (com entrega de ${brl(taxa(cfg))})` : ""}.\nComo vai pagar?`, botoes: cfg.pagamentos.map(p => ({ id: "pag:" + p.id, titulo: p.nome })) });
 const perguntaTroco = () => ({ tipo: "botoes", texto: "Precisa de troco? Escreva para quanto (ex.: 200) ou toque em Não preciso.", botoes: [{ id: "troco:nao", titulo: "Não preciso" }] });
 const perguntaNome = (nome) => nome
   ? { tipo: "botoes", texto: `Para quem é a entrega? Posso usar o nome *${nome}*? Ou escreva outro nome.`, botoes: [{ id: "nome:ok", titulo: "Pode usar" }] }
   : txt("Para quem é a entrega? Escreva o nome de quem vai receber.");
 
-export function linhasItens(s) { return s.itens.map(i => `• ${i.qtd}x ${prod(i.id)?.nome || i.id} — ${brl(i.qtd * (prod(i.id)?.preco || 0))}`).join("\n"); }
-export function total(s) { return s.itens.reduce((t, i) => t + i.qtd * (prod(i.id)?.preco || 0), 0) + (s.itens.length ? LOJA.taxaEntrega : 0); }
-const pagNome = (id) => PAGAMENTOS.find(p => p.id === id)?.nome || id;
+const taxa = (cfg) => Number(cfg.entrega?.taxa || 0);
+export function linhasItens(s, cfg) { return s.itens.map(i => `• ${i.qtd}x ${prod(cfg, i.id)?.nome || i.id} — ${brl(i.qtd * (prod(cfg, i.id)?.preco || 0))}`).join("\n"); }
+export function total(s, cfg) { return s.itens.reduce((t, i) => t + i.qtd * (prod(cfg, i.id)?.preco || 0), 0) + (s.itens.length ? taxa(cfg) : 0); }
+export const pagNome = (cfg, id) => cfg.pagamentos.find(p => p.id === id)?.nome || id || "";
+const pedeTroco = (cfg, id) => !!cfg.pagamentos.find(p => p.id === id)?.troco;
 const mapa = (l) => l && l.lat != null ? `https://maps.google.com/?q=${l.lat},${l.lng}` : "";
 
-export function resumo(s) {
+export function resumo(s, cfg) {
   return [
-    "*Confira o pedido:*", linhasItens(s), `*Total: ${brl(total(s))}*`, "",
+    "*Confira o pedido:*", linhasItens(s, cfg), `*Total: ${brl(total(s, cfg))}*`, "",
     `📍 ${s.endereco || "(localização enviada)"}${s.referencia ? `\nReferência: ${s.referencia}` : ""}`,
-    `💳 ${pagNome(s.pagamento)}${s.pagamento === "dinheiro" ? (s.troco ? ` · troco para ${s.troco}` : " · sem troco") : ""}`,
+    `💳 ${pagNome(cfg, s.pagamento)}${pedeTroco(cfg, s.pagamento) ? (s.troco ? ` · troco para ${s.troco}` : " · sem troco") : ""}`,
     `👤 ${s.nomeCliente}`,
   ].join("\n");
 }
-const perguntaConfirmar = (s) => ({ tipo: "botoes", texto: resumo(s), botoes: [{ id: "ok", titulo: "Confirmar" }, { id: "corrigir", titulo: "Corrigir" }, { id: "cancelar", titulo: "Cancelar" }] });
+const perguntaConfirmar = (s, cfg) => ({ tipo: "botoes", texto: resumo(s, cfg), botoes: [{ id: "ok", titulo: "Confirmar" }, { id: "corrigir", titulo: "Corrigir" }, { id: "cancelar", titulo: "Cancelar" }] });
 
-// Texto que vai para a distribuidora (WhatsApp e painel)
-export function textoDistribuidora(p) {
+// Texto que vai para a equipe do cliente (WhatsApp)
+export function textoEquipe(p, cfg) {
   return [
-    `🛵 *NOVO PEDIDO #${p.n}*`, linhasItens(p), `*Total: ${brl(p.total)}*`, "",
+    `🛵 *NOVO PEDIDO #${p.n}*`, linhasItens(p, cfg), `*Total: ${brl(p.total)}*`, "",
     `👤 ${p.nomeCliente} · wa.me/${p.telefone}`,
     `📍 ${p.endereco || "(localização)"}${p.referencia ? ` · Ref.: ${p.referencia}` : ""}`,
     p.mapa ? `🗺️ ${p.mapa}` : "",
-    `💳 ${pagNome(p.pagamento)}${p.pagamento === "dinheiro" ? (p.troco ? ` · levar troco para ${p.troco}` : " · sem troco") : ""}`,
+    `💳 ${pagNome(cfg, p.pagamento)}${pedeTroco(cfg, p.pagamento) ? (p.troco ? ` · levar troco para ${p.troco}` : " · sem troco") : ""}`,
   ].filter(Boolean).join("\n");
 }
 
-export const NAO_ENTENDI = "Não entendi essa mensagem. 🙂 Por favor, escreva ou toque nos botões.";
+export const NAO_ENTENDI = TEXTOS_PADRAO.naoEntendi;
 
 // Pergunta atual de cada etapa (para repetir quando a mensagem não é entendida)
-function perguntaDaEtapa(s, e) {
+function perguntaDaEtapa(s, e, cfg) {
   switch (s.etapa) {
-    case "produto": return menuProdutos(false);
-    case "qtd": return prod(s.atual) ? perguntaQtd(prod(s.atual)) : menuProdutos(false);
-    case "mais": return perguntaMais(s);
-    case "endereco": return perguntaEndereco();
+    case "produto": return menuProdutos(cfg, false);
+    case "qtd": return prod(cfg, s.atual) ? perguntaQtd(prod(cfg, s.atual)) : menuProdutos(cfg, false);
+    case "mais": return perguntaMais(s, cfg);
+    case "endereco": return perguntaEndereco(cfg);
     case "referencia": return perguntaRef();
-    case "pagamento": return perguntaPag(s);
+    case "pagamento": return perguntaPag(s, cfg);
     case "troco": return perguntaTroco();
     case "nome": return perguntaNome(e.nome);
-    case "confirmar": return perguntaConfirmar(s);
+    case "confirmar": return perguntaConfirmar(s, cfg);
     default: return null;
   }
 }
@@ -81,49 +85,51 @@ const RE_ATENDENTE = /^(quero )?(falar com )?(o |a |um |uma )?(atendente|humano|
 /**
  * @param s sessão atual (ou null)
  * @param e entrada {de, nome, tipo, texto, escolha, local}
- * @returns {sessao, respostas:[], pedido?, avisarAtendente?, encerrar?}
+ * @param cfg config do cliente (clientes/<slug>/config.js)
+ * @returns {sessao, respostas:[], pedido?, chave?, avisarAtendente?, encerrar?}
  */
-export function passo(s, e) {
+export function passo(s, e, cfg) {
   const t = norm(e.texto), esc = e.escolha || "";
   const out = (sessao, respostas, extra = {}) => ({ sessao: { ...sessao, atualizado: Date.now() }, respostas, ...extra });
+  const menu = (saud) => menuProdutos(cfg, saud);
 
   // Mensagem sem conteúdo útil: áudio, imagem, vídeo, documento, figurinha, contato, reação, emoji solto,
   // tipo não suportado. Localização só vale na etapa de endereço.
   const temConteudo = !!esc || /[\p{L}\p{N}]/u.test(e.texto || "") || (!!e.local && s?.etapa === "endereco");
   if (!temConteudo) {
     if (s?.etapa === "humano") return { sessao: s, respostas: [] };       // silêncio com o atendente
-    const pergunta = s && perguntaDaEtapa(s, e);
+    const pergunta = s && perguntaDaEtapa(s, e, cfg);
     if (pergunta) return { sessao: s, respostas: [txt(NAO_ENTENDI), pergunta] }; // sessão não muda
     if (e.tipo === "reaction") return { sessao: s, respostas: [] };       // 👍 depois do pedido: ignora
-    return out({ ...novaSessao(), etapa: "produto" }, [txt(NAO_ENTENDI), menuProdutos(true)]);
+    return out({ ...novaSessao(), etapa: "produto" }, [txt(NAO_ENTENDI), menu(true)]);
   }
 
   // comandos que valem em qualquer etapa
-  if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt("Certo! Já chamei uma pessoa da distribuidora. Ela vai falar com você pelo WhatsApp em instantes. 🙋\nSe quiser voltar ao pedido pelo robô, mande *menu*.")], { avisarAtendente: true });
-  if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return out({ ...novaSessao(), etapa: "produto" }, [menuProdutos(true)]);
-  if (t === "cancelar" || esc === "cancelar") return out({ ...novaSessao(), etapa: "fim" }, [txt("Pedido cancelado. Quando quiser, é só mandar *oi*. 👍")], { encerrar: true });
+  if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
+  if (["menu", "inicio", "recomecar", "novo pedido"].includes(t) || !s) return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
+  if (t === "cancelar" || esc === "cancelar") return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
 
   switch (s.etapa) {
     case "humano": return out(s, []); // o bot fica em silêncio; a equipe responde pelo celular
-    case "fim": case "inicio": return out({ ...novaSessao(), etapa: "produto" }, [menuProdutos(true)]);
+    case "fim": case "inicio": return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
 
     case "produto": {
-      const id = esc.startsWith("prod:") ? esc.slice(5) : (PRODUTOS.find(p => t && norm(p.nome).includes(t))?.id);
-      if (!prod(id)) return out(s, [menuProdutos(false)]);
-      return out({ ...s, etapa: "qtd", atual: id }, [perguntaQtd(prod(id))]);
+      const id = esc.startsWith("prod:") ? esc.slice(5) : (cfg.produtos.find(p => t && norm(p.nome).includes(t))?.id);
+      if (!prod(cfg, id)) return out(s, [menu(false)]);
+      return out({ ...s, etapa: "qtd", atual: id }, [perguntaQtd(prod(cfg, id))]);
     }
     case "qtd": {
-      if (!prod(s.atual)) return out({ ...s, etapa: "produto" }, [menuProdutos(false)]);
+      if (!prod(cfg, s.atual)) return out({ ...s, etapa: "produto" }, [menu(false)]);
       const n = esc.startsWith("q:") ? Number(esc.slice(2)) : parseInt(t, 10);
-      if (!(n >= 1 && n <= 20)) return out(s, [txt("Me diga a quantidade em número, de 1 a 20."), perguntaQtd(prod(s.atual))]);
+      if (!(n >= 1 && n <= 20)) return out(s, [txt("Me diga a quantidade em número, de 1 a 20."), perguntaQtd(prod(cfg, s.atual))]);
       const itens = [...s.itens.filter(i => i.id !== s.atual), { id: s.atual, qtd: n }];
       const ns = { ...s, itens, atual: null, etapa: "mais" };
-      return out(ns, [perguntaMais(ns)]);
+      return out(ns, [perguntaMais(ns, cfg)]);
     }
     case "mais":
-      if (esc === "mais:sim" || t === "sim") return out({ ...s, etapa: "produto" }, [menuProdutos(false)]);
-      if (esc === "mais:nao" || t === "nao") return out({ ...s, etapa: "endereco" }, [perguntaEndereco()]);
-      return out(s, [perguntaMais(s)]);
+      if (esc === "mais:sim" || t === "sim") return out({ ...s, etapa: "produto" }, [menu(false)]);
+      if (esc === "mais:nao" || t === "nao") return out({ ...s, etapa: "endereco" }, [perguntaEndereco(cfg)]);
+      return out(s, [perguntaMais(s, cfg)]);
     case "endereco":
       if (e.local) return out({ ...s, local: e.local, endereco: e.local.endereco || "", etapa: "referencia" }, [perguntaRef()]);
       if (t.length < 8) return out(s, [txt("Preciso do endereço completo: *rua, número e bairro*. Ou mande a localização 📍.")]);
@@ -132,12 +138,12 @@ export function passo(s, e) {
       const pular = esc === "ref:pular" || t === "pular";
       const ref = pular ? "" : String(e.texto || "").trim();
       if (!pular && !ref) return out(s, [perguntaRef()]); // entrada vazia não pula sozinha
-      return out({ ...s, referencia: ref, etapa: "pagamento" }, [perguntaPag(s)]);
+      return out({ ...s, referencia: ref, etapa: "pagamento" }, [perguntaPag(s, cfg)]);
     }
     case "pagamento": {
-      const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? PAGAMENTOS.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id : undefined);
-      if (!PAGAMENTOS.some(p => p.id === id)) return out(s, [perguntaPag(s)]);
-      if (id === "dinheiro") return out({ ...s, pagamento: id, etapa: "troco" }, [perguntaTroco()]);
+      const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? cfg.pagamentos.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id : undefined);
+      if (!cfg.pagamentos.some(p => p.id === id)) return out(s, [perguntaPag(s, cfg)]);
+      if (pedeTroco(cfg, id)) return out({ ...s, pagamento: id, etapa: "troco" }, [perguntaTroco()]);
       return out({ ...s, pagamento: id, troco: "", etapa: "nome" }, [perguntaNome(e.nome)]);
     }
     case "troco": {
@@ -151,23 +157,23 @@ export function passo(s, e) {
       if (!nome || nome.length < 2) return out(s, [perguntaNome(e.nome)]);
       // chave de idempotência: o mesmo resumo confirmado duas vezes gera um pedido só
       const ns = { ...s, nomeCliente: nome, etapa: "confirmar", chave: crypto.randomUUID() };
-      return out(ns, [perguntaConfirmar(ns)]);
+      return out(ns, [perguntaConfirmar(ns, cfg)]);
     }
     case "confirmar":
-      if (esc === "corrigir" || t === "corrigir") return out({ ...novaSessao(), etapa: "produto" }, [txt("Sem problema, vamos refazer. 👇"), menuProdutos(false)]);
+      if (esc === "corrigir" || t === "corrigir") return out({ ...novaSessao(), etapa: "produto" }, [txt("Sem problema, vamos refazer. 👇"), menu(false)]);
       if (esc === "ok" || ["sim", "confirmar", "ok"].includes(t)) {
-        const pedido = { telefone: e.de, nomeCliente: s.nomeCliente, itens: s.itens, total: total(s), endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local), pagamento: s.pagamento, troco: s.troco || "" };
+        const pedido = { telefone: e.de, nomeCliente: s.nomeCliente, itens: s.itens, total: total(s, cfg), endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local), pagamento: s.pagamento, troco: s.troco || "" };
         const chave = s.chave || `${e.de}:${s.atualizado || ""}`;
         return out({ ...novaSessao(), etapa: "fim" }, [], { pedido, chave });
       }
-      return out(s, [perguntaConfirmar(s)]);
+      return out(s, [perguntaConfirmar(s, cfg)]);
     default:
-      return out({ ...novaSessao(), etapa: "produto" }, [menuProdutos(true)]);
+      return out({ ...novaSessao(), etapa: "produto" }, [menu(true)]);
   }
 }
 
-export function confirmacaoCliente(p) {
-  return txt([`✅ Pedido *#${p.n}* recebido! Previsão de entrega: ${LOJA.previsao}.`,
-    p.pagamento === "pix" && LOJA.pixChave ? `\nChave Pix: *${LOJA.pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : "",
+export function confirmacaoCliente(p, cfg, pixChave = "") {
+  return txt([`✅ Pedido *#${p.n}* recebido! Previsão de entrega: ${cfg.entrega?.previsao || "em breve"}.`,
+    p.pagamento === "pix" && pixChave ? `\nChave Pix: *${pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : "",
     "\nPara um novo pedido, é só mandar *oi*."].join(""));
 }

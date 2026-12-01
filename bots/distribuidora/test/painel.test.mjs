@@ -5,8 +5,9 @@ import { pn, store, diag } from "./ajuda.mjs";
 const HOST = "https://bot.teste";
 const basic = (usuario, senha) => ({ authorization: "Basic " + Buffer.from(`${usuario}:${senha}`).toString("base64") });
 const AUTH = basic("x", "s3nha");
-const get = (headers = {}, q = "") => pn.GET(new Request(HOST + "/painel" + q, { headers }));
-const postForm = (campos, headers = {}) => pn.POST(new Request(HOST + "/painel", {
+const PAINEL = HOST + "/painel/distribuidora-teste";
+const get = (headers = {}, q = "") => pn.GET(new Request(PAINEL + q, { headers }));
+const postForm = (campos, headers = {}) => pn.POST(new Request(PAINEL, {
   method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", ...headers }, body: new URLSearchParams(campos).toString(),
 }));
 const pedidoTeste = () => store.novoPedido({ telefone: "5588900001111", nomeCliente: "Ana", itens: [{ id: "gas13", qtd: 1 }], total: 110, endereco: "Rua das Flores, 123, Centro", referencia: "", local: null, mapa: "", pagamento: "pix", troco: "" });
@@ -52,7 +53,7 @@ test("pedidosDoDia usa 1 LRANGE + 1 MGET", async () => {
 test("POST do painel com token CSRF e mesma origem muda o status", async () => {
   const p = await pedidoTeste();
   const r = await postForm({ n: p.n, status: "saiu", dia: p.dia, csrf: pn.tokenCsrf() }, { ...AUTH, origin: HOST });
-  assert.equal(r.status, 303); assert.equal(r.headers.get("location"), `/painel?dia=${p.dia}`);
+  assert.equal(r.status, 303); assert.equal(r.headers.get("location"), `/painel/distribuidora-teste?dia=${p.dia}`);
   assert.equal((await store.getPedido(p.n)).status, "saiu");
   const h = await (await get(AUTH)).text();
   assert.ok(h.includes(`class="p saiu"`));

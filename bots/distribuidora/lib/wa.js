@@ -1,4 +1,4 @@
-// Envio pela WhatsApp Cloud API (Meta). Token e ID do número ficam nas variáveis da Vercel.
+// Envio pela WhatsApp Cloud API (Meta). Token e ID do número vêm do contexto do cliente (variáveis da Vercel).
 // Versão da Graph API: padrão v25.0 (expira em 29/07/2028, ver docs/integracoes.md §1.8,
 // fonte: developers.facebook.com/docs/graph-api/changelog/versions). Pode ser trocada por WHATSAPP_API_VERSION.
 export const VERSAO_PADRAO = "v25.0";
@@ -6,16 +6,17 @@ const versao = () => (/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION || "")
 const cut = (s, n) => String(s || "").slice(0, n);
 export const MAX_LINHAS_LISTA = 10; // limite oficial: 10 linhas no total, somando as seções
 
-export async function enviar(to, msg) {
-  const token = process.env.WHATSAPP_TOKEN, phoneId = process.env.WHATSAPP_PHONE_ID;
-  if (!token || !phoneId) throw new Error("faltam WHATSAPP_TOKEN e WHATSAPP_PHONE_ID");
+// Devolve o id da mensagem (wamid) aceita pela Meta. Erro: lança Error com `.code` (código da Meta).
+export async function enviar(ctx, to, msg) {
+  const token = ctx.token(), phoneId = ctx.phoneId();
+  if (!token || !phoneId) { const e = new Error("faltam token ou phone_number_id do cliente"); e.code = "config"; throw e; }
   const body = { messaging_product: "whatsapp", recipient_type: "individual", to, ...paraApi(msg) };
   const r = await fetch(`https://graph.facebook.com/${versao()}/${phoneId}/messages`, {
     method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(`whatsapp ${r.status}: ${j?.error?.message || ""}`); e.code = j?.error?.code; throw e; }
-  return j;
+  if (!r.ok) { const e = new Error(`whatsapp ${r.status}`); e.code = j?.error?.code ?? r.status; throw e; }
+  return j?.messages?.[0]?.id || "";
 }
 
 // Seções da lista respeitando o total de 10 linhas. A última seção (ex.: atendimento) nunca é cortada:
@@ -39,15 +40,20 @@ export function paraApi(m) {
     action: { buttons: m.botoes.slice(0, 3).map(b => ({ type: "reply", reply: { id: cut(b.id, 256), title: cut(b.titulo, 20) } })) } } };
   if (m.tipo === "lista") return { type: "interactive", interactive: { type: "list", body: { text: cut(m.texto, 1024) },
     action: { button: cut(m.botao || "Ver opções", 20), sections: secoesLista(m) } } };
+  // modelo (template) aprovado na Meta: só parâmetros de texto no corpo. Parâmetro não pode ter quebra de linha.
+  if (m.tipo === "modelo") return { type: "template", template: { name: m.nome, language: { code: m.idioma || "pt_BR" },
+    components: m.params?.length ? [{ type: "body", parameters: m.params.map(p => ({ type: "text", text: cut(String(p).replace(/\s+/g, " ").trim() || "-", 1000) })) }] : [] } };
   throw new Error("tipo de mensagem desconhecido: " + m.tipo);
 }
 
 // Lê a mensagem recebida e devolve {de, nome, id, tipo, texto, escolha, local}.
 // `de` = telefone (from, ou wa_id do contato). Se vier vazio (cliente com username, só BSUID; ver
 // docs/integracoes.md §1.1), `de` fica "" e o webhook ignora a mensagem.
-export function lerEntrada(value) {
-  const m = value?.messages?.[0]; if (!m) return null;
-  const c = value?.contacts?.[0] || {};
+export function lerEntrada(value) { return lerEntradas(value)[0] || null; }
+// Todas as mensagens do lote, na ordem em que vieram (OBS-19)
+export function lerEntradas(value) { return (value?.messages || []).map(m => entrada(m, value)); }
+function entrada(m, value) {
+  const c = (value?.contacts || []).find(x => x.wa_id && x.wa_id === m.from) || value?.contacts?.[0] || {};
   const nome = c?.profile?.name || "";
   const de = String(m.from || c.wa_id || "").trim();
   const e = { de, nome, id: m.id, tipo: m.type, texto: "", escolha: "", local: null };

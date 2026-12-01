@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  wh, store, fluxo, wa, catalogo, enviados, meta, DISTRIB, novoCliente, assinar, corpoMeta, postRaw, post, conversa, irAte, pedidosDe,
+  wh, store, fluxo, wa, cfg, enviados, meta, DISTRIB, novoCliente, assinar, corpoMeta, postRaw, post, conversa, irAte, pedidosDe,
   texto, opcoes, linhasLista, T, BT, L, LOC, AUDIO, IMAGEM, FIGURINHA, REACAO, NAO_SUPORTADO, ROTEIRO,
 } from "./ajuda.mjs";
 
@@ -152,7 +152,7 @@ test("função passo: texto vazio no pagamento, referência e troco não avança
   const base = { etapa: "pagamento", itens: [{ id: "gas13", qtd: 1 }], atualizado: 1 };
   const vazio = { de: "1", nome: "", tipo: "text", texto: "", escolha: "" };
   for (const etapa of ["pagamento", "referencia", "troco"]) {
-    const r = fluxo.passo({ ...base, etapa }, vazio);
+    const r = fluxo.passo({ ...base, etapa }, vazio, cfg);
     assert.equal(r.sessao.etapa, etapa); assert.equal(r.sessao.pagamento, undefined);
   }
 });
@@ -231,7 +231,7 @@ test("versão da Graph API: padrão v25.0 e WHATSAPP_API_VERSION troca", async (
 // ---------- 6. atendente sempre visível ----------
 test("lista com 10+ produtos: no máximo 10 linhas e 'Falar com atendente' sempre presente", async () => {
   const extras = Array.from({ length: 10 }, (_, i) => ({ id: "extra" + i, nome: "Produto extra " + i, preco: 1 + i }));
-  catalogo.PRODUTOS.push(...extras);
+  cfg.produtos.push(...extras);
   try {
     const de = novoCliente();
     const r = await post(de, T("oi"));
@@ -242,7 +242,7 @@ test("lista com 10+ produtos: no máximo 10 linhas e 'Falar com atendente' sempr
     // um produto fora da lista ainda pode ser escolhido pelo nome
     const r2 = await post(de, T("produto extra 9"));
     assert.match(texto(r2.cliente[0]), /Produto extra 9/);
-  } finally { catalogo.PRODUTOS.splice(catalogo.PRODUTOS.length - extras.length); }
+  } finally { cfg.produtos.splice(cfg.produtos.length - extras.length); }
   // paraApi nunca passa de 10 linhas, mesmo com uma lista grande no formato antigo
   const api = wa.paraApi({ tipo: "lista", texto: "x", itens: Array.from({ length: 15 }, (_, i) => ({ id: "i" + i, titulo: "t" + i })) });
   assert.equal(api.interactive.action.sections.flatMap(s => s.rows).length, 10);
@@ -261,7 +261,7 @@ test("texto 'atendente' funciona no menu e como primeira mensagem", async () => 
 // ---------- 7. remetente vazio (BSUID) ----------
 test("mensagem sem from/wa_id (só BSUID) é ignorada sem usar undefined como chave", async () => {
   const antes = enviados.length;
-  const corpo = { entry: [{ changes: [{ value: { contacts: [{ profile: { name: "Fulano" }, user_id: "BR.123ABC" }], messages: [{ id: "wamid.bsuid", from_user_id: "BR.123ABC", type: "text", text: { body: "oi" } }] } }] }] };
+  const corpo = { entry: [{ changes: [{ value: { metadata: { phone_number_id: "123" }, contacts: [{ profile: { name: "Fulano" }, user_id: "BR.123ABC" }], messages: [{ id: "wamid.bsuid", from_user_id: "BR.123ABC", type: "text", text: { body: "oi" } }] } }] }] };
   const raw = JSON.stringify(corpo);
   const r = await postRaw(raw, { "x-hub-signature-256": assinar(raw) });
   assert.equal(r.status, 200);

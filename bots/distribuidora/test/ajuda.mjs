@@ -23,10 +23,22 @@ globalThis.fetch = async (url, opt = {}) => {
 
 export const wh = await import("../api/webhook.js");
 export const pn = await import("../api/painel.js");
-export const { store, hojeISO, diag } = await import("../lib/store.js");
+export const { diag } = await import("../lib/store.js");
 export const fluxo = await import("../lib/fluxo.js");
 export const wa = await import("../lib/wa.js");
-export const catalogo = await import("../lib/catalogo.js");
+export const clientes = await import("../lib/clientes.js");
+export const tempo = await import("../lib/tempo.js");
+
+// Relógio fixo dentro do horário de funcionamento: quarta 02/12/2026 10:00 em Fortaleza
+export const ABERTO = new Date("2026-12-02T13:00:00Z");
+tempo.relogio.agora = () => ABERTO;
+
+export const SLUG = "distribuidora-teste";
+export const PHONE_ID = "123";
+export const cfg = clientes.clientePorSlug(SLUG);
+export const ctx = clientes.contexto(cfg);
+export const store = ctx.st;
+export const hojeISO = () => store.hoje();
 
 let seq = 0, cli = 5588911110000;
 export const novoCliente = () => String(++cli);
@@ -43,9 +55,10 @@ export const FIGURINHA = { type: "sticker", sticker: { id: "f1" } };
 export const REACAO = { type: "reaction", reaction: { message_id: "wamid.y", emoji: "👍" } };
 export const NAO_SUPORTADO = { type: "unsupported", errors: [{ code: 131051 }] };
 
-export const corpoMeta = (de, m, { nome = "Maria Teste", id } = {}) => ({
+export const corpoMeta = (de, m, { nome = "Maria Teste", id, phoneId = PHONE_ID } = {}) => ({
   object: "whatsapp_business_account",
-  entry: [{ changes: [{ field: "messages", value: { contacts: [{ profile: { name: nome }, wa_id: de }], messages: [{ from: de, id: id || "wamid.t" + (++seq), timestamp: "1", ...m }] } }] }],
+  entry: [{ changes: [{ field: "messages", value: { messaging_product: "whatsapp", metadata: { display_phone_number: "550000000000", phone_number_id: phoneId },
+    contacts: [{ profile: { name: nome }, wa_id: de }], messages: [{ from: de, id: id || "wamid.t" + (++seq), timestamp: "1", ...m }] } }] }],
 });
 
 export async function postRaw(raw, headers = {}) {

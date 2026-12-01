@@ -1,4 +1,6 @@
 test/
+scripts/
+clientes/_modelo/
 LEIA.md
 .vercel/
 node_modules/
