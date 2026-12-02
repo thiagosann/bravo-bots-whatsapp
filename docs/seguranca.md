@@ -55,7 +55,7 @@ Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 
 `npm test`: 140 testes verdes (108 anteriores + 32 novos em `test/correcoes.test.mjs` e `test/seguranca.test.mjs`). Cada
 correção abaixo tem teste que falha sem ela (mutação conferida em N-3, N-10, P3 e no "senha errada sem banco"). Deploy
-de produção `dpl_HdVRTe3RhrAaJxtB3E1VUMTT5LZD` conferido no ar.
+de produção `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG` conferido no ar.
 
 | Id | Situação | Onde / teste |
 |---|---|---|

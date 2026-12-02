@@ -280,7 +280,7 @@ Gravidade: **bloqueia** = não liberar à distribuidora real antes de corrigir; 
 ### Situação em 2026-12-02 (rodada de correções do dev-bots)
 
 Todos os 20 corrigidos, cada um com teste automático que falha sem a correção (`test/correcoes.test.mjs`, nome do teste começa
-pelo id; mutação conferida em BUG-01/02 e BUG-06). `npm test`: 140 verdes. Deploy `dpl_HdVRTe3RhrAaJxtB3E1VUMTT5LZD`.
+pelo id; mutação conferida em BUG-01/02 e BUG-06). `npm test`: 140 verdes. Deploy `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG`.
 
 | Id | Situação | Como ficou |
 |---|---|---|
