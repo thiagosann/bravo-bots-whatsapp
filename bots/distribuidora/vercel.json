@@ -1,7 +1,10 @@
 {
   "rewrites": [
     { "source": "/painel", "destination": "/api/painel" },
-    { "source": "/painel/:slug", "destination": "/api/painel?c=:slug" }
+    { "source": "/painel/:slug", "destination": "/api/painel?c=:slug" },
+    { "source": "/painel/:slug/falhas", "destination": "/api/painel?c=:slug&p=falhas" },
+    { "source": "/painel/:slug/conversas", "destination": "/api/conversas?c=:slug" },
+    { "source": "/painel/:slug/conversas/:acao", "destination": "/api/conversas?c=:slug&a=:acao" }
   ],
   "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }]
 }

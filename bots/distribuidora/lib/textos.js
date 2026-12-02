@@ -20,6 +20,8 @@ export const TEXTOS_PADRAO = {
   statusEntregue: "✅ Pedido *#{n}* entregue. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
   expirou: "⌛ Seu pedido anterior expirou porque ficou um tempo sem resposta. Vamos começar de novo?",
   atendenteDeNovo: "Já avisei a equipe há pouco. 🙋 Logo uma pessoa fala com você. Para voltar ao robô, mande *menu*.",
+  // atendimento pelo painel: a equipe devolveu a conversa ao robô
+  devolvido: "Nossa equipe encerrou o atendimento por aqui. Se precisar de mais alguma coisa, é só escolher abaixo. 🙂",
   naoEntendi: "Não entendi essa mensagem. 🙂 Por favor, escreva ou toque nos botões.",
 };
 

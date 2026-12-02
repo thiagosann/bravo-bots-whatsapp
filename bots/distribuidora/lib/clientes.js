@@ -41,6 +41,8 @@ export function validarCliente(c) {
     }
   }
   if (c.modeloAviso && (!/^[a-z0-9_]{1,512}$/.test(c.modeloAviso.nome || "") || !c.modeloAviso.idioma)) e.push("modeloAviso: nome/idioma");
+  if (c.retencaoConversasDias != null && !(Number.isInteger(c.retencaoConversasDias) && c.retencaoConversasDias >= 1 && c.retencaoConversasDias <= 365)) e.push("retencaoConversasDias: 1 a 365");
+  if (c.conversas != null && typeof c.conversas !== "boolean") e.push("conversas: true ou false");
   return e;
 }
 
@@ -59,9 +61,10 @@ export function clientePorPhoneId(phoneId) {
 
 const stores = new Map();
 export function contexto(cfg, base = "") {
-  if (!stores.has(cfg.slug)) stores.set(cfg.slug, criarStore(cfg.slug, { retencaoDias: cfg.retencaoDias, fuso: cfg.fuso }));
+  if (!stores.has(cfg.slug)) stores.set(cfg.slug, criarStore(cfg.slug, { retencaoDias: cfg.retencaoDias, fuso: cfg.fuso, retencaoConversasDias: cfg.retencaoConversasDias }));
   return {
     cfg, slug: cfg.slug, st: stores.get(cfg.slug), base,
+    conversas: cfg.conversas !== false, // registro de conversas para o dashboard (padrão: ligado)
     token: () => lerEnv(cfg.env.token) || lerEnv("WHATSAPP_TOKEN"),
     phoneId: () => lerEnv(cfg.env.phoneId),
     equipe: () => numeros(lerEnv(cfg.env.equipe)),

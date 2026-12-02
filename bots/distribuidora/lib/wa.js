@@ -56,10 +56,33 @@ function entrada(m, value) {
   const c = (value?.contacts || []).find(x => x.wa_id && x.wa_id === m.from) || value?.contacts?.[0] || {};
   const nome = c?.profile?.name || "";
   const de = String(m.from || c.wa_id || "").trim();
-  const e = { de, nome, id: m.id, tipo: m.type, texto: "", escolha: "", local: null };
+  const e = { de, nome, id: m.id, tipo: m.type, texto: "", escolha: "", titulo: "", local: null };
   if (m.type === "text") e.texto = m.text?.body || "";
-  else if (m.type === "interactive") e.escolha = m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || "";
+  else if (m.type === "interactive") {
+    e.escolha = m.interactive?.button_reply?.id || m.interactive?.list_reply?.id || "";
+    e.titulo = m.interactive?.button_reply?.title || m.interactive?.list_reply?.title || "";
+  }
   else if (m.type === "button") { e.escolha = m.button?.payload || ""; e.texto = m.button?.text || ""; }
   if (m.type === "location") e.local = { lat: m.location?.latitude, lng: m.location?.longitude, endereco: [m.location?.name, m.location?.address].filter(Boolean).join(" · ") };
   return e;
+}
+
+// Texto legível de uma mensagem recebida, para o histórico do dashboard. Mídia não é baixada: só o marcador.
+const MIDIA = { audio: "[áudio]", voice: "[áudio]", image: "[imagem]", video: "[vídeo]", document: "[documento]", sticker: "[figurinha]", contacts: "[contato]" };
+export function textoRecebido(m, e) {
+  if (m.type === "text") return e.texto;
+  if (m.type === "interactive") return e.titulo ? `[escolheu] ${e.titulo}` : `[escolheu] ${e.escolha}`;
+  if (m.type === "button") return `[botão] ${e.texto || e.escolha}`;
+  if (m.type === "location") return `[localização] ${e.local?.endereco || ""}`.trim();
+  if (m.type === "reaction") return `[reação ${m.reaction?.emoji || ""}]`.replace(" ]", "]");
+  if (MIDIA[m.type]) { const leg = m[m.type]?.caption || (m.type === "document" ? m.document?.filename : ""); return leg ? `${MIDIA[m.type]} ${leg}` : MIDIA[m.type]; }
+  return "[mensagem não suportada]";
+}
+// Texto legível de uma mensagem enviada (formato interno)
+export function textoEnviado(m) {
+  if (m.tipo === "texto") return m.texto;
+  if (m.tipo === "botoes") return `${m.texto}\n[botões: ${m.botoes.map(b => b.titulo).join(" | ")}]`;
+  if (m.tipo === "lista") return `${m.texto}\n[lista: ${m.botao || "Ver opções"}]`;
+  if (m.tipo === "modelo") return `[modelo ${m.nome}]`;
+  return "";
 }

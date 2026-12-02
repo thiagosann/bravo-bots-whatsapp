@@ -66,6 +66,11 @@ export default {
 
   // LGPD: por quantos dias os pedidos guardam nome/telefone/endereço (combinar no contrato com o cliente).
   retencaoDias: 90,
+  // Dashboard de conversas (/painel/<slug>/conversas): guarda o texto das mensagens (cliente, robô, atendente) por
+  // `retencaoConversasDias` contados da última atividade da conversa (padrão 30; proposta, aprovar com o Thiago/cliente).
+  // conversas: false desliga o registro e a tela (o atendimento humano volta a ser só pelo WhatsApp da equipe).
+  conversas: true,
+  retencaoConversasDias: 30,
   // Aparece no aviso de privacidade da 1ª mensagem: contato do responsável (ex.: "a gerência pelo 0800...")
   // e link da política de privacidade do cliente. Vazio = não mostra.
   privacidade: { contato: "", link: "" },

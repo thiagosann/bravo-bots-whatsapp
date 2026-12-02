@@ -1,34 +1,76 @@
 // Upstash Redis (REST) com prefixo obrigatório por cliente: toda chave começa com "t:<slug>:".
-// Sem as variáveis do Redis usa memória (só serve para teste local: na Vercel perde tudo a cada execução).
-import { hojeISO } from "./tempo.js";
+// Sem as variáveis do Redis usa memória, SÓ fora da Vercel (teste local). Na Vercel (VERCEL=1 ou
+// VERCEL_ENV=production) sem Redis, todo comando lança erro `redis_ausente` (N-1 de docs/seguranca.md).
+import crypto from "node:crypto";
+import { hojeISO, relogio } from "./tempo.js";
 
 const redisUrl = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "";
 const redisToken = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
+export const redisConfigurado = () => !!(redisUrl() && redisToken());
+export const naVercel = () => process.env.VERCEL === "1" || process.env.VERCEL_ENV === "production";
+// false = banco obrigatório e ausente: webhook responde 503 e o painel mostra "banco não configurado"
+export const bancoOk = () => redisConfigurado() || !naVercel();
 const mem = new Map();
-export const diag = { aoComando: null, chaves: () => [...mem.keys()] }; // só para os testes
+export const diag = { aoComando: null, chaves: () => [...mem.keys()], mem }; // só para os testes
 
+function semBanco() { const e = new Error("banco não configurado"); e.code = "redis_ausente"; return e; }
+async function rest(caminho, corpo) {
+  const r = await fetch(redisUrl() + caminho, { method: "POST", headers: { Authorization: `Bearer ${redisToken()}`, "Content-Type": "application/json" },
+    body: JSON.stringify(corpo), signal: AbortSignal.timeout(8000) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok && !Array.isArray(j)) { const e = new Error("redis: http " + r.status); e.code = "redis_http"; throw e; } // sem repetir o texto do Redis
+  return j;
+}
 async function cmd(...args) {
   if (diag.aoComando) diag.aoComando(String(args[0]).toUpperCase(), ...args.slice(1));
-  const url = redisUrl(), token = redisToken();
-  if (!url || !token) return memCmd(args);
-  const r = await fetch(url, { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(args) });
-  const j = await r.json();
-  if (j.error) throw new Error("redis: " + j.error);
-  return j.result;
+  if (!redisConfigurado()) { if (naVercel()) throw semBanco(); return memCmd(args); }
+  const j = await rest("", args);
+  if (j?.error) { const e = new Error("redis: erro no comando " + String(args[0]).toUpperCase()); e.code = "redis_cmd"; throw e; }
+  return j?.result;
+}
+// Vários comandos numa ida só (Upstash /pipeline). O Upstash cobra por comando: economiza tempo, não comandos.
+async function pipe(lista) {
+  if (!lista.length) return [];
+  if (diag.aoComando) for (const a of lista) diag.aoComando(String(a[0]).toUpperCase(), ...a.slice(1));
+  if (!redisConfigurado()) { if (naVercel()) throw semBanco(); return lista.map(a => memCmd(a)); }
+  const j = await rest("/pipeline", lista);
+  if (!Array.isArray(j)) { const e = new Error("redis: pipeline"); e.code = "redis_cmd"; throw e; }
+  return j.map((x, i) => { if (x?.error) { const e = new Error("redis: erro no comando " + String(lista[i][0]).toUpperCase()); e.code = "redis_cmd"; throw e; } return x?.result; });
 }
 function memCmd([c, k, ...a]) {
   c = String(c).toUpperCase();
+  const lista = () => mem.get(k) || [];
+  const hash = () => mem.get(k) || {};
+  const zset = () => mem.get(k) || new Map();
   if (c === "GET") return mem.has(k) ? mem.get(k) : null;
-  if (c === "SET") { if (a.includes("NX") && mem.has(k)) return null; mem.set(k, a[0]); return "OK"; }
+  if (c === "SET") { if (a.includes("NX") && mem.has(k)) return null; mem.set(k, String(a[0])); return "OK"; }
   if (c === "DEL") { let n = 0; for (const x of [k, ...a]) n += mem.delete(x) ? 1 : 0; return n; }
-  if (c === "MGET") return [k, ...a].map(x => (mem.has(x) ? mem.get(x) : null));
+  if (c === "EXISTS") return [k, ...a].filter(x => mem.has(x)).length;
+  if (c === "MGET") return [k, ...a].map(x => (mem.has(x) && typeof mem.get(x) === "string" ? mem.get(x) : null));
   if (c === "INCR") { const v = Number(mem.get(k) || 0) + 1; mem.set(k, String(v)); return v; }
-  if (c === "LPUSH") { const l = mem.get(k) || []; l.unshift(a[0]); mem.set(k, l); return l.length; }
-  if (c === "LRANGE") { const l = mem.get(k) || []; return l.slice(Number(a[0]), Number(a[1]) === -1 ? undefined : Number(a[1]) + 1); }
-  if (c === "EXPIRE") return 1;
+  if (c === "LPUSH") { const l = lista(); l.unshift(...a.map(String)); mem.set(k, l); return l.length; }
+  if (c === "LLEN") return lista().length;
+  if (c === "LRANGE") { const l = lista(); const fim = Number(a[1]) < 0 ? l.length + Number(a[1]) + 1 : Number(a[1]) + 1; return l.slice(Number(a[0]), fim); }
+  if (c === "LTRIM") { if (!mem.has(k)) return "OK"; const l = lista(); const fim = Number(a[1]) < 0 ? l.length + Number(a[1]) + 1 : Number(a[1]) + 1; const n = l.slice(Number(a[0]), fim); if (n.length) mem.set(k, n); else mem.delete(k); return "OK"; }
+  if (c === "LREM") { const l = lista(); let n = 0, max = Number(a[0]) || Infinity; const r = l.filter(x => (x === String(a[1]) && n < max) ? (n++, false) : true); if (r.length) mem.set(k, r); else mem.delete(k); return n; }
+  if (c === "HSET") { const h = hash(); let n = 0; for (let i = 0; i < a.length; i += 2) { if (!(a[i] in h)) n++; h[a[i]] = String(a[i + 1]); } mem.set(k, h); return n; }
+  if (c === "HGET") return mem.has(k) && a[0] in hash() ? hash()[a[0]] : null;
+  if (c === "HGETALL") return mem.has(k) ? Object.entries(hash()).flat() : [];
+  if (c === "ZADD") { const z = zset(); let n = 0; for (let i = 0; i < a.length; i += 2) { if (!z.has(a[i + 1])) n++; z.set(String(a[i + 1]), Number(a[i])); } mem.set(k, z); return n; }
+  if (c === "ZREM") { const z = zset(); let n = 0; for (const m of a) n += z.delete(String(m)) ? 1 : 0; if (!z.size) mem.delete(k); return n; }
+  if (c === "ZREMRANGEBYSCORE") { const z = zset(); const max = Number(a[1]); let n = 0; for (const [m, sc] of z) if (sc <= max) { z.delete(m); n++; } if (!z.size) mem.delete(k); return n; }
+  if (c === "ZREVRANGE") { const ord = [...zset()].sort((x, y) => y[1] - x[1] || (y[0] < x[0] ? -1 : 1)); const fim = Number(a[1]) < 0 ? ord.length : Number(a[1]) + 1; const sel = ord.slice(Number(a[0]), fim); return a.includes("WITHSCORES") ? sel.flatMap(([m, sc]) => [m, String(sc)]) : sel.map(x => x[0]); }
+  if (c === "EXPIRE") return mem.has(k) ? 1 : 0;
   throw new Error("memCmd: " + c);
 }
 
+// Id da conversa: hash curto do telefone (as chaves e os endereços do painel de conversas não levam o número).
+export const idConversa = (wa) => crypto.createHash("sha256").update("conversa|" + String(wa)).digest("hex").slice(0, 20);
+export const ID_CONVERSA = /^[0-9a-f]{20}$/;
+export const MAX_MSGS_CONVERSA = 300;
+export const MAX_FALHAS = 200;
+const RANK = { enviada: 1, entregue: 2, lida: 3, falhou: 4 };
+const agoraMs = () => relogio.agora().getTime();
 const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ANONIMO = { nomeCliente: "", telefone: "", endereco: "", referencia: "", local: null, mapa: "", troco: "" };
 
@@ -36,18 +78,21 @@ const ANONIMO = { nomeCliente: "", telefone: "", endereco: "", referencia: "", l
  * Store de um cliente. Prazos (docs/dados.md §6): sessão 2 h; ids de mensagem 7 dias; pedido, índices e
  * marca de contato `retencaoDias` contados da criação (mudar status não renova); contadores 90 dias.
  */
-export function criarStore(slug, { retencaoDias = 90, fuso } = {}) {
+export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDias = 30 } = {}) {
   if (!SLUG_OK.test(String(slug || ""))) throw new Error("slug inválido para o store");
   const P = `t:${slug}:`, k = (s) => P + s;
   const RET = Math.max(1, Number(retencaoDias) || 90) * 86400;
-  const SESSAO_TTL = 2 * 60 * 60;
+  const SESSAO_TTL = 2 * 60 * 60, SESSAO_ASSUMIDA_TTL = 24 * 60 * 60;
+  const RET_CV = Math.max(1, Number(retencaoConversasDias) || 30) * 86400;
   const restante = (p) => Math.max(60, Math.floor(RET - (Date.now() - new Date(p.criadoEm || Date.now()).getTime()) / 1000));
   const st = {
     prefixo: P,
     hoje: (d) => hojeISO(d, fuso),
     async getSessao(wa) { const v = await cmd("GET", k(`s:${wa}`)); return v ? JSON.parse(v) : null; },
     async setSessao(wa, s) {
-      await cmd("SET", k(`s:${wa}`), JSON.stringify(s), "EX", String(SESSAO_TTL));
+      // conversa assumida por atendente: a sessão (e o silêncio do robô) dura 24 h desde a última mensagem
+      const ttl = s?.etapa === "humano" && s?.assumidoPor ? SESSAO_ASSUMIDA_TTL : SESSAO_TTL;
+      await cmd("SET", k(`s:${wa}`), JSON.stringify(s), "EX", String(ttl));
       // marca "tinha pedido em andamento" (sem dado do pedido), para avisar se a sessão expirar
       if (s?.itens?.length && s.etapa !== "fim") await cmd("SET", k(`sx:${wa}`), "1", "EX", "86400");
       else await cmd("DEL", k(`sx:${wa}`));
@@ -57,6 +102,102 @@ export function criarStore(slug, { retencaoDias = 90, fuso } = {}) {
     async sessaoExpirou(wa) { return (await cmd("DEL", k(`sx:${wa}`))) > 0; },
     // a Meta pode reenviar por até 7 dias (docs/integracoes.md §1.1)
     async primeiraVez(msgId) { return (await cmd("SET", k(`m:${msgId}`), "1", "NX", "EX", String(7 * 86400))) === "OK"; },
+    // N-2: a marca m:<id> vira "1" só depois de processar com sucesso. Enquanto processa, "p" por 60 s
+    // (impede processamento paralelo da mesma mensagem). Erro: a marca sai e a repetição da Meta reprocessa.
+    // "f" = foi para a fila de falhas (a Meta para de reenviar; reprocessar pelo painel).
+    async iniciarMensagem(msgId) { return (await cmd("SET", k(`m:${msgId}`), "p", "NX", "EX", "60")) === "OK"; },
+    async estadoMensagem(msgId) { return cmd("GET", k(`m:${msgId}`)); },
+    async concluirMensagem(msgId, marca = "1") { await cmd("SET", k(`m:${msgId}`), marca, "EX", String(7 * 86400)); },
+    async liberarMensagem(msgId) { await cmd("DEL", k(`m:${msgId}`)); },
+    async contarTentativa(msgId) { const [n] = await pipe([["INCR", k(`tf:${msgId}`)], ["EXPIRE", k(`tf:${msgId}`), "86400"]]); return n; },
+    // Fila de falhas (7 dias, no máximo 200). Guarda o `value` bruto da mensagem: tem dado pessoal, nunca vai para o log.
+    async guardarFalha({ value, motivo, wa = "", msgId = "" }) {
+      const item = JSON.stringify({ id: crypto.randomUUID(), em: agoraMs(), motivo: String(motivo || "erro").slice(0, 60), wa, msgId, value });
+      await pipe([["LPUSH", k("falhas"), item], ["LTRIM", k("falhas"), "0", String(MAX_FALHAS - 1)], ["EXPIRE", k("falhas"), String(7 * 86400)]]);
+    },
+    async falhas() { return ((await cmd("LRANGE", k("falhas"), "0", "-1")) || []).map(x => { try { return { ...JSON.parse(x), _raw: x }; } catch { return null; } }).filter(Boolean); },
+    async contarFalhas() { return Number((await cmd("LLEN", k("falhas"))) || 0); },
+    async removerFalha(id) {
+      const f = (await st.falhas()).find(x => x.id === id);
+      if (!f) return false;
+      return (await cmd("LREM", k("falhas"), "1", f._raw)) > 0;
+    },
+
+    // ---------- conversas (dashboard) ----------
+    // cv:<id> lista (mais nova primeiro, até 300) · cvm:<id> {tel,nome,entradaEm,u} (última entrada) · cvu:<id> última saída
+    // cvn:<id> não lidas · cvs:<id> hash wamid→status · cvi ZSET id→última atividade · cvi:v versão (polling)
+    async registrarEntrada(wa, { nome = "", texto = "", wamid = "" } = {}) {
+      const id = idConversa(wa), em = agoraMs(), ret = String(RET_CV);
+      const msg = { d: "c", t: String(texto).slice(0, 2000), em, ...(wamid ? { w: wamid } : {}) };
+      const meta = { tel: String(wa), nome: String(nome).slice(0, 80), entradaEm: em, u: { d: "c", t: msg.t.slice(0, 120), em } };
+      const r = await pipe([
+        ["SET", k(`cvm:${id}`), JSON.stringify(meta), "EX", ret], ["LPUSH", k(`cv:${id}`), JSON.stringify(msg)], ["EXPIRE", k(`cv:${id}`), ret],
+        ["ZADD", k("cvi"), String(em), id], ["EXPIRE", k("cvi"), ret], ["INCR", k(`cvn:${id}`)], ["EXPIRE", k(`cvn:${id}`), ret],
+        ["SET", k("cvi:v"), `${em}.${crypto.randomBytes(3).toString("hex")}`, "EX", ret],
+      ]);
+      if (r[1] > MAX_MSGS_CONVERSA) await cmd("LTRIM", k(`cv:${id}`), "0", String(MAX_MSGS_CONVERSA - 1));
+      return id;
+    },
+    // d = "b" (robô), "a" (atendente) ou "s" (nota do sistema: assumiu/devolveu). garantirMeta: contato sem conversa (aviso do painel)
+    async registrarSaida(wa, { texto = "", d = "b", por = "", wamid = "", garantirMeta = false } = {}) {
+      const id = idConversa(wa), em = agoraMs(), ret = String(RET_CV);
+      const msg = { d, t: String(texto).slice(0, 2000), em, ...(por ? { por: String(por).slice(0, 40) } : {}), ...(wamid ? { w: wamid } : {}) };
+      const cmds = [["LPUSH", k(`cv:${id}`), JSON.stringify(msg)], ["EXPIRE", k(`cv:${id}`), ret],
+        ["SET", k(`cvu:${id}`), JSON.stringify({ d, t: msg.t.slice(0, 120), em }), "EX", ret], ["ZADD", k("cvi"), String(em), id],
+        ["SET", k("cvi:v"), `${em}.${crypto.randomBytes(3).toString("hex")}`, "EX", ret]];
+      if (wamid) cmds.push(["HSET", k(`cvs:${id}`), wamid, "enviada"], ["EXPIRE", k(`cvs:${id}`), ret]);
+      if (garantirMeta) cmds.push(["SET", k(`cvm:${id}`), JSON.stringify({ tel: String(wa), nome: "", entradaEm: 0, u: null }), "NX", "EX", ret], ["EXPIRE", k("cvi"), ret]);
+      const r = await pipe(cmds);
+      if (r[0] > MAX_MSGS_CONVERSA) await cmd("LTRIM", k(`cv:${id}`), "0", String(MAX_MSGS_CONVERSA - 1));
+      return id;
+    },
+    // Status de entrega (webhook). Só mensagens registradas (HGET), só para frente (enviada < entregue < lida; falhou vence).
+    async statusMensagem(wa, wamid, status) {
+      if (!RANK[status] || !wamid || !wa) return false;
+      const id = idConversa(wa);
+      const atual = await cmd("HGET", k(`cvs:${id}`), wamid);
+      if (!atual || (RANK[atual] || 0) >= RANK[status]) return false;
+      await pipe([["HSET", k(`cvs:${id}`), wamid, status], ["SET", k("cvi:v"), `${agoraMs()}.${crypto.randomBytes(3).toString("hex")}`, "EX", String(RET_CV)]]);
+      return true;
+    },
+    async versaoConversas() { return (await cmd("GET", k("cvi:v"))) || "0"; },
+    // Lista para o dashboard: 4 comandos (limpeza do índice + ZREVRANGE, MGET das metas, MGET das sessões)
+    async listarConversas(limite = 100) {
+      const [, ids] = await pipe([["ZREMRANGEBYSCORE", k("cvi"), "-inf", String(agoraMs() - RET_CV * 1000)], ["ZREVRANGE", k("cvi"), "0", String(limite - 1), "WITHSCORES"]]);
+      const pares = []; for (let i = 0; i < (ids || []).length; i += 2) pares.push([ids[i], Number(ids[i + 1])]);
+      if (!pares.length) return [];
+      const vs = await cmd("MGET", ...pares.flatMap(([id]) => [k(`cvm:${id}`), k(`cvu:${id}`), k(`cvn:${id}`)]));
+      const js = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+      const itens = pares.map(([id, em], i) => ({ id, em, meta: js(vs[3 * i]), saida: js(vs[3 * i + 1]), naoLidas: Number(vs[3 * i + 2] || 0) })).filter(x => x.meta?.tel);
+      const ss = itens.length ? await cmd("MGET", ...itens.map(x => k(`s:${x.meta.tel}`))) : [];
+      return itens.map((x, i) => ({ ...x, sessao: js(ss[i]) }));
+    },
+    async metaConversa(id) { const v = await cmd("GET", k(`cvm:${id}`)); try { return v ? JSON.parse(v) : null; } catch { return null; } },
+    // Conversa aberta: LRANGE + HGETALL + MGET (meta, não lidas) + GET sessão; zera não lidas quando há.
+    async lerConversa(id, { marcarLida = true } = {}) {
+      const [lista, hs, mv] = await pipe([["LRANGE", k(`cv:${id}`), "0", "-1"], ["HGETALL", k(`cvs:${id}`)], ["MGET", k(`cvm:${id}`), k(`cvn:${id}`)]]);
+      let meta = null; try { meta = mv?.[0] ? JSON.parse(mv[0]) : null; } catch {}
+      if (!meta?.tel) return null;
+      const stt = {}; for (let i = 0; i < (hs || []).length; i += 2) stt[hs[i]] = hs[i + 1];
+      const limite = agoraMs() - RET_CV * 1000;
+      const todas = (lista || []).map(x => { try { return JSON.parse(x); } catch { return null; } }).filter(Boolean);
+      const validas = todas.filter(m => m.em >= limite);
+      if (validas.length < todas.length) { // mensagens mais velhas que o prazo saem do banco (a lista é da mais nova para a mais velha)
+        if (validas.length) await cmd("LTRIM", k(`cv:${id}`), "0", String(validas.length - 1)); else await cmd("DEL", k(`cv:${id}`));
+      }
+      const vistos = new Set(); // a mesma mensagem recebida registrada duas vezes (reenvio da Meta após erro) aparece uma vez
+      const unicas = validas.slice().reverse().filter(m => !(m.d === "c" && m.w) || (vistos.has(m.w) ? false : vistos.add(m.w)));
+      const msgs = unicas.map(m => ({ ...m, st: m.w ? stt[m.w] || null : null }));
+      const naoLidas = Number(mv?.[1] || 0);
+      if (marcarLida && naoLidas) await pipe([["DEL", k(`cvn:${id}`)], ["SET", k("cvi:v"), `${agoraMs()}.${crypto.randomBytes(3).toString("hex")}`, "EX", String(RET_CV)]]);
+      return { id, meta, msgs, naoLidas, sessao: await st.getSessao(meta.tel) };
+    },
+    async apagarConversa(wa) {
+      const id = idConversa(wa);
+      await pipe([["DEL", k(`cv:${id}`), k(`cvm:${id}`), k(`cvu:${id}`), k(`cvn:${id}`), k(`cvs:${id}`)], ["ZREM", k("cvi"), id],
+        ["SET", k("cvi:v"), `${agoraMs()}.${crypto.randomBytes(3).toString("hex")}`, "EX", String(RET_CV)]]);
+    },
+
     async travar(chave, seg) { return (await cmd("SET", k(`lk:${chave}`), "1", "NX", "EX", String(seg))) === "OK"; },
     async destravar(chave) { await cmd("DEL", k(`lk:${chave}`)); },
     async reservarPedido(chave) { return (await cmd("SET", k(`pk:${chave}`), "1", "NX", "EX", "86400")) === "OK"; },
@@ -95,6 +236,8 @@ export function criarStore(slug, { retencaoDias = 90, fuso } = {}) {
         await st.salvarPedido({ ...p, ...ANONIMO, anonimizadoEm: new Date().toISOString() }); n++;
       }
       await cmd("DEL", k(`s:${wa}`), k(`sx:${wa}`), k(`c:${wa}:v`), k(`c:${wa}:p`), k(`at:${wa}`));
+      await st.apagarConversa(wa); // histórico, índice, não lidas e status
+      for (const f of await st.falhas()) if (f.wa === wa) await cmd("LREM", k("falhas"), "1", f._raw); // fila de falhas do contato
       return n;
     },
     // contadores do dia (sem dado pessoal)

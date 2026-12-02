@@ -3,7 +3,8 @@
 // Logs: nunca registrar telefone, nome, endereço ou texto do cliente.
 import crypto from "node:crypto";
 import { clientePorPhoneId, contexto } from "../lib/clientes.js";
-import { enviar, lerEntradas } from "../lib/wa.js";
+import { enviar, lerEntradas, textoRecebido, textoEnviado } from "../lib/wa.js";
+import { bancoOk, idConversa } from "../lib/store.js";
 import { passo, textoEquipe, confirmacaoCliente, brl } from "../lib/fluxo.js";
 import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
 import { log } from "../lib/log.js";
@@ -22,20 +23,42 @@ function assinaturaOk(raw, header, secret) {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
+// Registro de conversas (dashboard): nunca derruba o atendimento; erro só vira log sem dado pessoal.
+async function registrar(ctx, fn) {
+  if (!ctx.conversas) return;
+  try { await fn(); } catch (err) { log("registro_conversa_falhou", { cliente: ctx.slug, codigo: String(err?.code || err?.name || "erro") }, "aviso"); }
+}
+// Envia ao contato (cliente final) e registra no histórico. d = "b" robô, "a" atendente. Devolve o wamid.
+export async function enviarAoContato(ctx, to, m, { d = "b", por = "", garantirMeta = false } = {}) {
+  const wamid = await enviar(ctx, to, m);
+  await registrar(ctx, () => ctx.st.registrarSaida(to, { texto: textoEnviado(m), d, por, wamid, garantirMeta }));
+  return wamid;
+}
+// Devolve o wamid ("" se a Meta não deu id) ou null se o envio falhou
+async function enviarSemQuebrar(ctx, to, m, oque, { registrarMsg = true } = {}) {
+  try { return registrarMsg ? await enviarAoContato(ctx, to, m) : await enviar(ctx, to, m); }
+  catch (err) { log("envio_cliente_falhou", { cliente: ctx.slug, oque, codigo: err.code ?? null }, "erro"); return null; }
+}
+
 // Aviso à equipe: tenta texto livre (só funciona dentro da janela de 24 h, docs/integracoes.md §1.2).
 // Se a Meta recusar (na hora ou depois, por status `failed`), envia o modelo aprovado `cfg.modeloAviso` quando
 // for aviso de pedido. Sem modelo configurado ou se ele também falhar: log + contador "aviso_falhou" do dia.
+// Devolve true se todos da equipe receberam (texto ou modelo aceito pela Meta).
 async function avisarEquipe(ctx, texto, ped = null) {
-  for (const to of ctx.equipe()) {
+  const equipe = ctx.equipe();
+  let ok = equipe.length > 0;
+  for (const to of equipe) {
     try {
       const id = await enviar(ctx, to, { tipo: "texto", texto, preview: true });
       await ctx.st.marcarEnvio(id, { tipo: "aviso", n: ped?.n ?? null });
       continue;
     } catch (err) { log("aviso_equipe_texto_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "aviso"); }
-    if (!(await avisarPorModelo(ctx, to, ped))) await ctx.st.somar("aviso_falhou");
+    if (!(await avisarPorModelo(ctx, to, ped))) { await ctx.st.somar("aviso_falhou"); ok = false; }
   }
+  return ok;
 }
 export const linkPainel = (ctx) => `${(ctx.cfg.painelUrl || ctx.base || "").replace(/\/$/, "")}/painel/${ctx.slug}`;
+export const linkConversa = (ctx, wa) => `${linkPainel(ctx)}/conversas?id=${idConversa(wa)}`;
 async function avisarPorModelo(ctx, to, ped) {
   const m = ctx.cfg.modeloAviso;
   if (!ped || !m?.nome) { log("aviso_equipe_sem_modelo", { cliente: ctx.slug, pedido: ped?.n ?? null }, "erro"); return false; }
@@ -47,53 +70,79 @@ async function avisarPorModelo(ctx, to, ped) {
     return true;
   } catch (err) { log("aviso_equipe_modelo_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "erro"); return false; }
 }
+// Pedido gravado cujo aviso (ao cliente ou à equipe) não chegou: marca para o painel mostrar "aviso não entregue".
+async function marcarAvisoFalhou(ctx, n, quem) {
+  const p = n ? await ctx.st.getPedido(n) : null;
+  if (!p) return;
+  const lista = [...new Set([...(p.avisoFalhou || []), ...[].concat(quem)])];
+  if (lista.length === (p.avisoFalhou || []).length) return;
+  await ctx.st.salvarPedido({ ...p, avisoFalhou: lista });
+}
 
-// Status de envio (value.statuses[]): registra `failed` com o código (sem telefone) e reage a aviso recusado.
+// Status de envio (value.statuses[]): atualiza o histórico (entregue/lida/falhou), registra `failed` com o
+// código (sem telefone) e reage a aviso recusado.
+const STATUS = { delivered: "entregue", read: "lida", failed: "falhou" }; // "sent" já fica registrado no envio
 async function tratarStatus(ctx, stt) {
+  const to = String(stt?.recipient_id || "").replace(/\D/g, "");
+  if (STATUS[stt?.status] && stt.id && to && !ctx.equipe().includes(to)) await registrar(ctx, () => ctx.st.statusMensagem(to, stt.id, STATUS[stt.status]));
   if (stt?.status !== "failed" || !stt.id) return;
   if (!(await ctx.st.primeiraVez(`st:${stt.id}`))) return; // a Meta pode reenviar o mesmo status
   log("envio_falhou", { cliente: ctx.slug, codigo: stt.errors?.[0]?.code ?? null }, "aviso");
   await ctx.st.somar("envio_falhou");
   const env = await ctx.st.lerEnvio(stt.id);
   if (env?.tipo === "aviso") {
-    const to = String(stt.recipient_id || "").replace(/\D/g, "");
     const ped = env.n ? await ctx.st.getPedido(env.n) : null;
-    if (!ctx.equipe().includes(to) || !(await avisarPorModelo(ctx, to, ped))) await ctx.st.somar("aviso_falhou");
-  } else if (env?.tipo === "modelo") await ctx.st.somar("aviso_falhou");
-}
-async function enviarSemQuebrar(ctx, to, m, oque) {
-  try { await enviar(ctx, to, m); return true; } catch (err) { log("envio_cliente_falhou", { cliente: ctx.slug, oque, codigo: err.code ?? null }, "erro"); return false; }
+    if (!ctx.equipe().includes(to) || !(await avisarPorModelo(ctx, to, ped))) { await ctx.st.somar("aviso_falhou"); await marcarAvisoFalhou(ctx, env.n, "equipe"); }
+  } else if (env?.tipo === "modelo") { await ctx.st.somar("aviso_falhou"); await marcarAvisoFalhou(ctx, env.n, "equipe"); }
+  else if (env?.tipo === "confirmacao") await marcarAvisoFalhou(ctx, env.n, "cliente");
 }
 
 const TRAVA_SEG = 30; // trava por contato durante a confirmação
+export const TENTATIVAS = 3; // falhas da mesma mensagem (reenvios da Meta) antes de ir para a fila de falhas
 
-async function processarMensagem(ctx, e) {
-  const { st, cfg } = ctx;
+// N-2: a marca de "já processada" só é gravada no fim, com sucesso. Erro = marca liberada e exceção sobe.
+async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
   if (!e.de) { log("mensagem_sem_telefone", { cliente: ctx.slug }, "aviso"); return "sem remetente"; } // só BSUID
-  if (!(await st.primeiraVez(e.id))) return "repetida";     // a Meta às vezes reenvia
+  if (!reprocessar && !(await ctx.st.iniciarMensagem(e.id))) return "repetida"; // já feita, em andamento (60 s) ou na fila de falhas
+  try {
+    const r = await tratarMensagem(ctx, e);
+    await ctx.st.concluirMensagem(e.id);
+    return r;
+  } catch (err) {
+    if (!reprocessar) await ctx.st.liberarMensagem(e.id).catch(() => {});
+    throw err;
+  }
+}
+
+async function tratarMensagem(ctx, e) {
+  const { st, cfg } = ctx;
   if (ctx.equipe().includes(e.de)) return "da equipe";       // o bot não atende a própria equipe
+  await registrar(ctx, () => st.registrarEntrada(e.de, { nome: e.nome, texto: e.registro || e.texto, wamid: e.id }));
   const s = await st.getSessao(e.de);
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
   e.expirou = !s && !e.novoContato && await st.sessaoExpirou(e.de); // tinha pedido em andamento e a sessão venceu
   const r = passo(s, e, cfg);
 
-  if (r.apagarDados) { // LGPD: apaga sessão e marcas, anonimiza os pedidos do contato
+  if (r.apagarDados) { // LGPD: apaga sessão, marcas, histórico e falhas do contato; anonimiza os pedidos
     const n = await st.apagarTitular(e.de);
     log("titular_apagou_dados", { cliente: ctx.slug, pedidos: n });
-    await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: preencher(cfg.textos?.apagarFeito ?? TEXTOS_PADRAO.apagarFeito, { n, loja: cfg.nome }) }, "apagar");
+    await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: preencher(cfg.textos?.apagarFeito ?? TEXTOS_PADRAO.apagarFeito, { n, loja: cfg.nome }) }, "apagar", { registrarMsg: false });
     return "apagado";
   }
 
   if (r.pedido) {
-    // trava por contato + chave de idempotência: um segundo "Confirmar" não cria outro pedido
+    // trava por contato + chave de idempotência: um segundo "Confirmar" (ou reprocessamento) não cria outro pedido
     if (!(await st.travar("conf:" + e.de, TRAVA_SEG))) { log("confirmacao_simultanea", { cliente: ctx.slug }, "aviso"); return "duplicado"; }
     try {
       if (!(await st.reservarPedido(r.chave))) { log("confirmacao_repetida", { cliente: ctx.slug }, "aviso"); if (r.sessao) await st.setSessao(e.de, r.sessao); return "duplicado"; }
       let ped;
       try { ped = await st.novoPedido(r.pedido); } catch (err) { await st.liberarPedido(r.chave); throw err; } // nada gravado: pode tentar de novo
       await st.setSessao(e.de, r.sessao); // fecha a sessão ANTES de enviar: se o envio falhar, não dá para confirmar de novo
-      await enviarSemQuebrar(ctx, e.de, confirmacaoCliente(ped, cfg, ctx.pixChave()), "confirmacao");
-      await avisarEquipe(ctx, textoEquipe(ped, cfg), ped);
+      const naoEntregue = [];
+      const wConf = await enviarSemQuebrar(ctx, e.de, confirmacaoCliente(ped, cfg, ctx.pixChave()), "confirmacao");
+      if (wConf === null) naoEntregue.push("cliente"); else if (wConf) await st.marcarEnvio(wConf, { tipo: "confirmacao", n: ped.n });
+      if (!(await avisarEquipe(ctx, textoEquipe(ped, cfg), ped))) naoEntregue.push("equipe");
+      if (naoEntregue.length) await marcarAvisoFalhou(ctx, ped.n, naoEntregue);
     } finally { await st.destravar("conf:" + e.de); }
     for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
     return "pedido";
@@ -103,37 +152,73 @@ async function processarMensagem(ctx, e) {
   if (r.avisarAtendente && (await st.atendenteRecente(e.de))) { // já avisou nos últimos 10 min: não repete o aviso
     log("atendente_repetido", { cliente: ctx.slug });
     r.respostas = [{ tipo: "texto", texto: preencher(cfg.textos?.atendenteDeNovo ?? TEXTOS_PADRAO.atendenteDeNovo, { loja: cfg.nome }) }];
-  } else if (r.avisarAtendente) await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${e.nome || "Cliente"} · wa.me/${e.de}\nChame o cliente pelo link acima. O robô fica em silêncio com ele até ele mandar *menu*.`);
+  } else if (r.avisarAtendente) {
+    const painel = ctx.conversas ? `\nAtender pelo painel (mesmo número do robô): ${linkConversa(ctx, e.de)}` : "";
+    await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${e.nome || "Cliente"} · wa.me/${e.de}${painel}\nOu chame o cliente pelo link wa.me. O robô fica em silêncio com ele até ele mandar *menu* ou a equipe devolver ao robô.`);
+  }
   for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
   return "ok";
 }
 
-// Um `value` do webhook: descobre o cliente e processa todas as mensagens do lote, na ordem.
-export async function processar(value, base = "") {
-  const cfg = clientePorPhoneId(value?.metadata?.phone_number_id);
-  if (!cfg) { log("cliente_desconhecido", {}, "aviso"); return "cliente desconhecido"; }
-  const ctx = contexto(cfg, base);
-  for (const stt of value.statuses || []) {
-    try { await tratarStatus(ctx, stt); } catch (err) { log("erro_status", { cliente: ctx.slug, erro: String(err?.name || "erro") }, "erro"); }
-  }
-  const entradas = lerEntradas(value);
-  if (!entradas.length) return value.statuses?.length ? "status" : "sem mensagem";
-  let ultimo = "ok";
-  for (const e of entradas) {
-    try { ultimo = await processarMensagem(ctx, e); } catch (err) { log("erro_ao_processar", { cliente: ctx.slug, erro: String(err?.code || err?.name || "erro") }, "erro"); ultimo = "erro"; }
-  }
-  return ultimo;
+// Falha numa mensagem: até TENTATIVAS vezes pede reenvio à Meta (true = responder não-200);
+// depois guarda o `value` bruto na fila de falhas do cliente (painel: Reprocessar / Descartar) e para.
+async function falhaDeMensagem(ctx, value, m, e, err) {
+  const motivo = String(err?.code || err?.name || "erro");
+  try {
+    const n = await ctx.st.contarTentativa(e.id);
+    if (n < TENTATIVAS) return true;
+    const { statuses, ...resto } = value;
+    await ctx.st.guardarFalha({ value: { ...resto, messages: [m] }, motivo, wa: e.de, msgId: e.id });
+    await ctx.st.concluirMensagem(e.id, "f");
+    await ctx.st.somar("msg_falhou");
+    log("mensagem_na_fila_de_falhas", { cliente: ctx.slug, motivo });
+    return false;
+  } catch { return true; } // banco fora: a Meta reenvia
 }
+
+// Um `value` do webhook: descobre o cliente e processa todas as mensagens do lote, na ordem.
+// { ultimo, reenviar }: reenviar = alguma mensagem falhou e deve ser reenviada pela Meta.
+export async function processarValor(value, base = "", { reprocessar = false, ctx: ctxDado = null } = {}) {
+  const cfg = ctxDado?.cfg || clientePorPhoneId(value?.metadata?.phone_number_id);
+  if (!cfg) { log("cliente_desconhecido", {}, "aviso"); return { ultimo: "cliente desconhecido", reenviar: false }; }
+  const ctx = ctxDado || contexto(cfg, base);
+  for (const stt of value.statuses || []) {
+    try { await tratarStatus(ctx, stt); } catch (err) { log("erro_status", { cliente: ctx.slug, erro: String(err?.code || err?.name || "erro") }, "erro"); }
+  }
+  const brutas = value.messages || [];
+  const entradas = lerEntradas(value);
+  if (!entradas.length) return { ultimo: value.statuses?.length ? "status" : "sem mensagem", reenviar: false };
+  let ultimo = "ok", reenviar = false;
+  for (let i = 0; i < entradas.length; i++) {
+    const e = entradas[i];
+    e.registro = textoRecebido(brutas[i], e);
+    try { ultimo = await processarMensagem(ctx, e, { reprocessar }); }
+    catch (err) {
+      log("erro_ao_processar", { cliente: ctx.slug, erro: String(err?.code || err?.name || "erro") }, "erro");
+      ultimo = "erro";
+      if (reprocessar) reenviar = true;
+      else if (await falhaDeMensagem(ctx, value, brutas[i], e, err)) reenviar = true;
+    }
+  }
+  return { ultimo, reenviar };
+}
+export async function processar(value, base = "") { return (await processarValor(value, base)).ultimo; }
 
 export async function POST(request) {
   const secret = process.env.APP_SECRET;
   if (!secret) { log("app_secret_ausente", {}, "aviso"); return new Response("webhook desativado: falta APP_SECRET", { status: 503 }); }
+  if (!bancoOk()) { log("redis_ausente", {}, "erro"); return new Response("webhook desativado: banco não configurado", { status: 503 }); } // N-1
   const raw = await request.text();
   if (!assinaturaOk(raw, request.headers.get("x-hub-signature-256"), secret)) { log("assinatura_invalida", {}, "aviso"); return new Response("bad signature", { status: 401 }); }
   let body; try { body = JSON.parse(raw); } catch { return new Response("bad json", { status: 400 }); }
   const base = new URL(request.url).origin;
+  let reenviar = false;
   for (const entry of body.entry || []) for (const ch of entry.changes || []) {
-    try { await processar(ch.value, base); } catch (err) { log("erro_ao_processar", { erro: String(err?.name || "erro") }, "erro"); }
+    try { reenviar = (await processarValor(ch.value, base)).reenviar || reenviar; }
+    catch (err) { log("erro_ao_processar", { erro: String(err?.code || err?.name || "erro") }, "erro"); reenviar = true; }
   }
-  return new Response("ok", { status: 200 }); // sempre 200 para a Meta não reenviar em loop
+  // N-2: mensagem que falhou (até TENTATIVAS vezes) = 500 para a Meta reenviar o lote. As mensagens do lote que deram
+  // certo já estão marcadas (não repetem) e o pedido tem chave de idempotência (não duplica). Depois disso a mensagem vai
+  // para a fila de falhas e a resposta volta a ser 200 (sem loop).
+  return reenviar ? new Response("erro ao processar; reenviar", { status: 500 }) : new Response("ok", { status: 200 });
 }

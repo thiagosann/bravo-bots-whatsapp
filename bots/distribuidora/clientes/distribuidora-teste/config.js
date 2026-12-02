@@ -39,6 +39,8 @@ export default {
 
   modeloAviso: { nome: "aviso_novo_pedido", idioma: "pt_BR" },
   retencaoDias: 90,
+  conversas: true,
+  retencaoConversasDias: 30, // proposta para o Thiago aprovar (docs/clientes.md, "Dashboard de conversas")
   privacidade: { contato: "", link: "" },
   textos: {},
 };
