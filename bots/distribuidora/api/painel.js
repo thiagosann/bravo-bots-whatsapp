@@ -91,7 +91,6 @@ const html = (corpo, status = 200) => new Response(corpo, { status, headers: { "
 
 // Resolve o cliente; sem slug = redireciona para o padrão; slug desconhecido = 404
 export function resolver(request, slug = slugDe(request)) {
-  if (!bancoOk()) return { resp: semBanco() };
   if (!slug) {
     const p = clientePadrao(); if (!p) return { resp: new Response("Nenhum cliente configurado", { status: 404 }) };
     const dia = new URL(request.url).searchParams.get("dia");
@@ -99,6 +98,8 @@ export function resolver(request, slug = slugDe(request)) {
   }
   const cfg = clientePorSlug(slug);
   if (!cfg) return { resp: new Response("Não encontrado", { status: 404 }) };
+  // N-1: sem banco não há limite de tentativas; sem senha = 401 (pede a senha), com senha = aviso "banco não configurado"
+  if (!bancoOk()) return { resp: request.headers.get("authorization") ? semBanco() : pedeSenha(cfg) };
   return { ctx: contexto(cfg, new URL(request.url).origin) };
 }
 

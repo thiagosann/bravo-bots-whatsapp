@@ -39,6 +39,8 @@ test("N-1: na Vercel sem Redis, webhook = 503 sem processar; painel e conversas 
       assert.equal(r.status, 503, k);
       assert.ok(logs.some(l => l.includes("redis_ausente")));
       assert.ok(!logs.some(l => l.includes(de) || l.includes("Maria")), "log sem telefone/nome");
+      assert.equal((await pn.GET(new Request(HOST + "/painel/distribuidora-teste"))).status, 401, "sem senha continua 401");
+      assert.equal((await cv.GET(new Request(HOST + "/painel/distribuidora-teste/conversas/lista"))).status, 401);
       const p = await painel();
       assert.equal(p.status, 503); assert.match(await p.text(), /Banco não configurado/);
       assert.equal((await cv.GET(new Request(HOST + "/painel/distribuidora-teste/conversas/lista", { headers: AUTH }))).status, 503);
