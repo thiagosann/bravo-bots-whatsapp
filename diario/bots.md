@@ -38,3 +38,10 @@
 - O quê: Thiago pediu para resolver o banco ("o que precisa pagar?", aceitando banco local no computador dele para testar) e resiliência contra pedido perdido.
 - Resposta: para o teste e o 1º cliente, nada a pagar: Upstash Redis grátis (500 mil comandos/mês) conectado pela aba Storage da Vercel, 1 clique dele. Banco local não serve porque o webhook roda na Vercel e precisaria do PC ligado e de um túnel. Postgres (Neon grátis, 1 projeto por cliente) só quando houver relatórios ou histórico longo.
 - Resiliência: N-1 (recusar sem banco), N-2 (dedup só após sucesso) e fila de falhas com reprocessar no painel e marca "aviso não entregue", acrescentados ao trabalho do dev-bots em andamento.
+
+### 2026-12-01 21:14 — ENTREGA
+- O quê: dashboard de conversas + resiliência (pedido do Thiago e prioridade do master).
+- Detalhes: /painel/<slug>/conversas com lista, conversa em balões, status, assumir/responder na janela de 24 h/devolver ao robô, "Ver conversa" nos pedidos e link no aviso de atendente. N-1: sem Redis na Vercel recusa (503) em vez de cair na memória. N-2: dedup só após sucesso, trava de 60 s, 500 para a Meta reenviar e fila de falhas após 3 tentativas. /painel/<slug>/falhas com Reprocessar/Descartar. Marca "aviso não entregue". Teste contra Redis real local.
+- Resultado: 108 testes ok (conferido por mim). Deploy dpl_4sAc6eRniKVdK2a3gQ6dajvnxF5Y no ar: webhook 403/503, painéis 401, internos 404. Sem o Upstash ligado, o painel com senha mostra "Banco não configurado" (esperado).
+- QA: 20 bugs (BUG-01 bloqueia: Corrigir/voltar confirma pedido sem endereço). Rodada de correções QA + segurança (N-3, N-6, N-8–N-12, N-14, N-15) em andamento com o dev-bots, incluindo polling do dashboard ajustado para caber no Upstash grátis.
+- Pendências (Thiago): ligar o Upstash e colar as variáveis (passo a passo fase 1); aprovar retenção de 30 dias do histórico de conversas; horário real.
