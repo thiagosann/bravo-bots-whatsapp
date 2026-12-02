@@ -31,6 +31,8 @@ Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo
 | `horario` | faixas por dia e `aceitarAgendado` (padrão: aceita e avisa "será entregue a partir das HH:MM"); sem o bloco = 24 h |
 | `modeloAviso` | nome e idioma do modelo aprovado na Meta (padrão `aviso_novo_pedido`, `pt_BR`); `null` desliga |
 | `retencaoDias` | prazo dos dados pessoais nos pedidos (combinar no contrato; padrão 90) |
+| `conversas` | `true` (padrão) liga o dashboard de conversas e o registro das mensagens; `false` desliga |
+| `retencaoConversasDias` | prazo do histórico das conversas, contado da última atividade (padrão 30; proposta a aprovar; 1 a 365) |
 | `privacidade` | contato do responsável e link da política (aparecem no aviso de privacidade) |
 | `textos` | só os textos que mudam (lista em `lib/textos.js`) |
 | `env` | **nomes** das variáveis da Vercel (já vêm preenchidos pelo script) |
@@ -84,7 +86,49 @@ Atualize o status no painel quando o pedido sair para entrega.
    fazer um pedido; ver o aviso no celular da equipe e o pedido no painel; "Saiu para entrega" avisa o cliente.
 5. Fora do horário configurado: "oi" mostra "Estamos fechados agora" com o horário de abertura.
 6. "apagar meus dados" → confirmação → pedidos ficam sem nome/telefone/endereço no painel.
+7. "atendente" → a equipe recebe o aviso com o link → abrir `/painel/<slug>/conversas`, **Assumir**, responder, conferir que
+   o robô fica quieto, **Devolver ao robô** e ver o menu chegar no celular de teste.
 
-## 5. Desligar um cliente
+## 5. Dashboard de conversas
+Endereço: `/painel/<slug>/conversas` (mesma senha do painel; link "Conversas" no topo do painel de pedidos e "Ver conversa"
+em cada pedido). Como usar:
+1. Abrir no computador ou no celular. Digitar no campo "usuário" o nome de quem está atendendo (aparece nas notas
+   "Fulano assumiu a conversa") e a senha do painel.
+2. A lista mostra as conversas pela última atividade; o selo vermelho **Pediu atendente** e o filtro "Só quem precisa de
+   atendente" mostram quem está esperando. O WhatsApp da equipe também recebe o aviso com o link da conversa.
+3. Abrir a conversa → **Assumir conversa** (o robô para de responder a esse contato) → escrever na caixa e **Enviar**.
+   A mensagem sai pelo número do robô. Só funciona até 24 h depois da última mensagem do cliente (regra da Meta,
+   `integracoes.md` §1.2); fora disso a caixa fica desligada.
+4. Ao terminar, **Devolver ao robô**: o cliente volta ao menu. Se ninguém devolver, o silêncio do robô termina 24 h depois
+   da última mensagem, ou quando o cliente manda *menu*.
+
+LGPD: o histórico guarda o texto das conversas (nada de mídia, só marcadores como "[áudio]") por `retencaoConversasDias`;
+"apagar meus dados" apaga tudo do contato. Telefone mascarado na lista (botão "ver telefone" na conversa). Avisar no
+termo com o cliente que as conversas ficam registradas por esse prazo.
+
+**Custo no Upstash (estimativa; preço e cota do plano em `custos.md`: grátis até 500 mil comandos/mês):**
+
+| O quê | Comandos |
+|---|---|
+| Mensagem recebida | +9 (registro 8 + trava de processamento 1) |
+| Mensagem enviada ao contato (robô, atendente, avisos) | +7 |
+| Status de entrega (entregue e lida; "enviada" já sai no envio) | 3 cada, ~6 por mensagem enviada |
+| Tela aberta e visível, sem novidade | 1 a cada 10 s = 360/h (aba escondida = 0) |
+| Recarga quando algo muda | lista 4 + conversa 4 (+2 ao marcar como lida) |
+
+Exemplo (30 conversas/dia com ~10 mensagens recebidas e ~10 enviadas cada, tela aberta 10 h/dia): registro ~6,6 mil/dia
+(~200 mil/mês) + tela ~108 mil/mês + recargas ~80 mil/mês = **~390 mil comandos/mês** além do que o bot e o painel de
+pedidos já gastam (~158 mil/mês em `custos.md`): **~550 mil, passa um pouco do grátis** (≈ US$ 0,10/mês no pay-as-you-go,
+[A CONFIRMAR] o preço vigente). No teste, com poucas mensagens, fica bem abaixo. Se precisar caber no grátis: fechar a aba
+quando não estiver atendendo, aumentar o intervalo (`POLL_MS` em `api/conversas.js`) ou `conversas: false`. Mudar de plano
+só com aprovação do Thiago (regra 4).
+
+## 6. Mensagens com erro (fila de falhas)
+Quando o robô não consegue processar uma mensagem (ex.: Redis fora do ar), o webhook responde 500 e a Meta reenvia. Na 3ª
+falha a mensagem vai para a fila do cliente e o painel de pedidos mostra "X mensagens com erro". Em `/painel/<slug>/falhas`:
+**Reprocessar** (não duplica pedido) ou **Descartar**. A fila guarda até 200 mensagens por 7 dias. Pedido gravado cujo
+aviso não chegou (ao cliente ou à equipe) aparece com "⚠️ aviso não entregue": ligar ou chamar o cliente.
+
+## 7. Desligar um cliente
 `ativo: false` na config (o bot fica em silêncio com o número) e publicar. Para apagar os dados, apagar as chaves
 `t:<slug>:*` no Redis (com OK do Thiago).

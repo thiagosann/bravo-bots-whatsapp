@@ -8,10 +8,13 @@ Como adicionar um cliente: `docs/clientes.md`.
 ## Estrutura
 - `api/webhook.js`: endereço que a Meta chama (`/api/webhook`): verificação, assinatura, cliente pelo `phone_number_id`,
   todas as mensagens do lote em ordem, status de envio (`failed`), aviso à equipe com modelo fora da janela de 24 h.
-- `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` redireciona para o cliente padrão).
+- `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` redireciona para o cliente padrão) e
+  fila de falhas (`/painel/<slug>/falhas`).
+- `api/conversas.js`: dashboard de conversas (`/painel/<slug>/conversas`) e seus endpoints JSON (mesma senha e CSRF).
 - `lib/fluxo.js`: roteiro da conversa (função pura `passo(sessão, entrada, config)`). `lib/textos.js`: textos padrão.
 - `lib/clientes.js`: carrega e valida as configs, acha o cliente, lê as variáveis pelo nome. `lib/horario.js`: aberto/fechado.
-- `lib/store.js`: Redis (Upstash) com prefixo `t:<slug>:` em todas as chaves; memória só no teste local.
+- `lib/store.js`: Redis (Upstash) com prefixo `t:<slug>:` em todas as chaves; memória só no teste local (na Vercel, sem
+  Redis, tudo para com 503 "banco não configurado"). Também guarda o histórico das conversas e a fila de falhas.
 - `lib/wa.js`: envio (texto, botões, lista, modelo) e leitura do webhook. `lib/tempo.js`, `lib/log.js` (log sem dado pessoal).
 - `clientes/index.js`: lista de clientes (o primeiro é o padrão). `clientes/_modelo/config.js`: modelo comentado.
 - `scripts/novo-cliente.mjs`: `npm run novo-cliente -- <slug> ["Nome"]`.
@@ -57,7 +60,40 @@ Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os 
 - Aviso à equipe: texto livre; se a Meta recusar (na hora ou por status `failed`), manda o modelo `aviso_novo_pedido`;
   falha final aparece no painel ("Avisos à equipe que falharam neste dia").
 - Painel: pedidos do dia, navegação entre dias, total do dia, mudar status (Saiu/Entregue avisam o cliente no WhatsApp),
-  limite de 10 senhas erradas por IP (bloqueio de 15 min).
+  limite de 10 senhas erradas por IP (bloqueio de 15 min), "Ver conversa" em cada pedido, marca "⚠️ aviso não entregue"
+  quando a confirmação ao cliente ou o aviso à equipe falhou (na hora ou depois, pelo status `failed` da Meta).
+- Resiliência (N-1 e N-2 de `docs/seguranca.md`):
+  - Sem Redis na Vercel (`VERCEL=1` ou `VERCEL_ENV=production`): webhook responde 503 sem processar, painel e conversas
+    mostram "Banco não configurado". A memória só vale fora da Vercel (testes).
+  - A marca "mensagem já processada" (`m:<id>`) só é gravada no fim, com sucesso. Enquanto processa, fica uma trava de 60 s
+    (a mesma mensagem não roda em paralelo). Se der erro, a trava sai e o webhook responde **500** para a Meta reenviar o
+    lote; as mensagens do lote que deram certo não repetem e o pedido não duplica (chave de idempotência da sessão).
+    Na 3ª falha da mesma mensagem ela vai para a **fila de falhas** e a resposta volta a ser 200 (sem loop de reenvio).
+    Política de reenvio da Meta (prazo e intervalo) [A CONFIRMAR em developers.facebook.com, webhooks].
+  - Fila de falhas (`t:<slug>:falhas`, 7 dias, até 200): guarda o `value` bruto da mensagem (tem dado pessoal; nunca vai
+    para o log). O painel de pedidos mostra "X mensagens com erro" → `/painel/<slug>/falhas`: **Reprocessar** (passa pelo
+    robô de novo, com a mesma idempotência: não duplica pedido) ou **Descartar**. "apagar meus dados" limpa as falhas do contato.
+
+## Dashboard de conversas (`/painel/<slug>/conversas`)
+
+Para a equipe acompanhar as conversas e, quando preciso, atender pelo mesmo número do robô. Mesma senha do painel
+(o "usuário" digitado na janela de senha vira o nome do atendente nas notas: "Ana assumiu a conversa").
+
+- **Lista** (esquerda; no celular é a primeira tela): nome do perfil, telefone mascarado, última mensagem, hora, etapa do
+  robô ou "Atendimento humano", não lidas e o selo vermelho **Pediu atendente**. Filtro "Só quem precisa de atendente".
+- **Conversa** (direita; no celular abre por cima, com "← Conversas"): balões do cliente, do robô e do atendente, horário,
+  status de entrega (✓ enviada, ✓✓ entregue, ✓✓ lida, ⚠ falhou) e "ver telefone".
+- **Assumir conversa**: o robô fica em silêncio com o contato (a sessão assumida dura 24 h desde a última mensagem; o
+  cliente pode sair mandando *menu*). **Responder** (só dentro da janela de 24 h desde a última mensagem do cliente; fora
+  dela a caixa fica desligada com a explicação) assume sozinho se ninguém assumiu. **Devolver ao robô**: volta ao menu e,
+  dentro da janela, o cliente recebe o menu com o texto `devolvido`.
+- O aviso "Cliente pediu atendente" no WhatsApp da equipe continua e agora traz o link direto da conversa.
+- Atualização: a página consulta a cada 10 s só a versão das conversas (1 comando no Redis) e recarrega lista/conversa
+  quando algo mudou. Com a aba escondida não consulta nada.
+- O que é guardado: texto das mensagens (mídia não é baixada: só "[áudio]", "[imagem]" etc.), por `retencaoConversasDias`
+  (padrão 30, **proposta a aprovar**) contados da última atividade, até 300 mensagens por contato. "apagar meus dados"
+  apaga histórico, índice, não lidas e status. `conversas: false` na config desliga tudo.
+- Custo no Redis: estimativa em `docs/clientes.md` ("Dashboard de conversas").
 
 ## Como rodar os testes
 
@@ -70,7 +106,8 @@ npm test
 
 Os testes (`test/*.test.mjs`, `node:test`) simulam conversas completas sem chamar a Meta nem o Redis:
 variáveis fictícias, Redis em memória, `fetch` para a Meta interceptado e relógio fixo. Incluem o teste de isolamento
-entre dois clientes. Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
+entre dois clientes. `test/redis-real.test.mjs` roda o store e o webhook contra um `redis-server` local de verdade (por uma
+ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instalado ele é pulado. Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
 
 ## Publicar
 
@@ -78,4 +115,6 @@ Só o que está no repositório vai para a Vercel (sem editar arquivos direto na
 `api/`, `lib/`, `clientes/index.js`, `clientes/<slug>/config.js`, `public/`, `package.json`, `vercel.json`
 (`test/`, `scripts/`, `clientes/_modelo/` e este arquivo ficam de fora, ver `.vercelignore`). Depois de publicar, conferir:
 `GET /api/webhook` sem token = 403; `POST /api/webhook` sem `APP_SECRET` = 503 (ou 401 com assinatura errada);
-`/painel` = 302 para `/painel/<padrão>`; `/painel/<slug>` sem senha = 401; `/lib/fluxo.js` e `/clientes/index.js` = 404.
+`/painel` = 302 para `/painel/<padrão>`; `/painel/<slug>`, `/painel/<slug>/falhas`, `/painel/<slug>/conversas` e
+`/painel/<slug>/conversas/lista|estado|ver` sem senha = 401 (ou 503 "banco não configurado" se faltar o Redis);
+`/lib/fluxo.js` e `/clientes/index.js` = 404.
