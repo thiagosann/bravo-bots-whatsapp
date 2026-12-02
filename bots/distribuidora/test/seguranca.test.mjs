@@ -94,6 +94,7 @@ test("N-6: cabeçalhos de segurança em todas as respostas do painel e das conve
 test("N-9: em produção, senha do painel com menos de 20 caracteres = painel recusa com 'senha fraca'", async () => {
   await comEnv({ VERCEL: "1", KV_REST_API_URL: "https://redis.invalido", KV_REST_API_TOKEN: "x" }, async () => {
     assert.equal((await painel("/painel/distribuidora-teste")).status, 401, "sem senha: 401 normal");
+    assert.equal((await painel("/painel/distribuidora-teste", basic("errada"))).status, 401, "senha errada: 401 igual a cliente inexistente");
     const { r, logs } = await capturarLogs(() => painel("/painel/distribuidora-teste", AUTH));
     assert.equal(r.status, 503); assert.match(await r.text(), /Senha do painel fraca/);
     assert.ok(logs.some(l => l.includes("senha_fraca")));

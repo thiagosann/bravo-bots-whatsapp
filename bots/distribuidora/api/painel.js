@@ -121,11 +121,12 @@ export function resolver(request, slug = slugDe(request)) {
   const cfg = clientePorSlug(slug);
   if (!cfg) return { resp: pedeSenha(slug) };
   const ctx = contexto(cfg, new URL(request.url).origin);
-  // N-1: sem banco não há limite de tentativas; sem senha = 401 (pede a senha), com senha = aviso "banco não configurado"
-  if (!bancoOk()) return { resp: request.headers.get("authorization") ? semBanco() : pedeSenha(slug) };
+  // N-1: sem banco não há limite de tentativas; sem a senha certa = 401 (igual a cliente inexistente, N-10),
+  // com a senha certa = aviso "banco não configurado"
+  if (!bancoOk()) return { resp: autorizado(request, ctx) ? semBanco() : pedeSenha(slug) };
   // N-9: em produção, senha com menos de 20 caracteres desliga o painel (quem tentar entrar vê o motivo)
   if (naVercel() && ctx.senha().length < MIN_SENHA) {
-    if (!request.headers.get("authorization")) return { resp: pedeSenha(slug) };
+    if (!autorizado(request, ctx)) return { resp: pedeSenha(slug) }; // senha errada = 401 igual a cliente inexistente (N-10)
     log("senha_fraca", { cliente: cfg.slug }, "erro");
     return { resp: new Response(`<!doctype html><meta charset="utf-8"><title>Senha fraca</title><p style="font:16px system-ui;padding:16px">⚠️ <b>Senha do painel fraca</b> (menos de ${MIN_SENHA} caracteres). O painel fica desligado até a senha ser trocada na Vercel (variável da senha do painel deste cliente) e o projeto ser publicado de novo.</p>`,
       { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }) };
