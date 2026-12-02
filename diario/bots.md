@@ -45,3 +45,9 @@
 - Resultado: 108 testes ok (conferido por mim). Deploy dpl_4sAc6eRniKVdK2a3gQ6dajvnxF5Y no ar: webhook 403/503, painéis 401, internos 404. Sem o Upstash ligado, o painel com senha mostra "Banco não configurado" (esperado).
 - QA: 20 bugs (BUG-01 bloqueia: Corrigir/voltar confirma pedido sem endereço). Rodada de correções QA + segurança (N-3, N-6, N-8–N-12, N-14, N-15) em andamento com o dev-bots, incluindo polling do dashboard ajustado para caber no Upstash grátis.
 - Pendências (Thiago): ligar o Upstash e colar as variáveis (passo a passo fase 1); aprovar retenção de 30 dias do histórico de conversas; horário real.
+
+### 2026-12-01 21:34 — ENTREGA
+- O quê: rodada de correções antes do 1º teste do Thiago (20 bugs do QA + segurança N-3, N-6, N-8–N-12, N-14, N-15, VERIFY_TOKEN, OBS-27; polling do dashboard em 30 s).
+- Resultado: 140 testes ok (conferido por mim). Deploy dpl_76N5BeLixdjYTLUuvJzxYXvCELHG no ar: webhook 403/503, /painel 404, slugs existente/inexistente 401 iguais, cabeçalhos de segurança presentes. Upstash estimado em ~395–435 mil comandos/mês no cenário de 30 conversas/dia (dentro do grátis, folga ~13%).
+- Passo a passo atualizado: PAINEL_SENHA com 20+ caracteres; teste do painel de conversas.
+- Pendências (Thiago): fase 1 do passo a passo; aprovar limites por contato (30/min, 300/dia, 5 pedidos/dia), retenção de 30 dias, apagamento adiado até a entrega (BUG-06), apelidos de produto, horário real. Abertos: N-4, N-5, N-7 (contato/link de privacidade), N-13, N-16; GLP×Meta.

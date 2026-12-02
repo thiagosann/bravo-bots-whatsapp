@@ -5,7 +5,7 @@
 > Fontes da Meta: `docs/integracoes.md` (todas oficiais, consultadas em 01/12/2026).
 
 Projeto na Vercel: **bot-distribuidora-teste** (time Bravo Home) · Settings › Environment Variables.
-Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste` (o `/painel` redireciona).
+Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste` (use sempre o endereço completo; `/painel` sozinho não abre nada). Conversas: `/painel/distribuidora-teste/conversas`.
 
 ---
 
@@ -30,7 +30,7 @@ Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · 
 | `APP_SECRET` | chave secreta do app (**obrigatória**: sem ela o bot recusa tudo) |
 | `VERIFY_TOKEN` | uma palavra secreta inventada por você (ex.: 20 letras aleatórias) |
 | `DISTRIBUIDORA_WA` | celular(es) que recebem os pedidos, só números com 55 e DDD, separados por vírgula (ex.: `5588999990000`) |
-| `PAINEL_SENHA` | senha do painel (longa) |
+| `PAINEL_SENHA` | senha do painel, **20 caracteres ou mais** (menor que isso o painel recusa: "senha fraca") |
 | `PIX_CHAVE` | opcional: chave Pix mostrada ao cliente |
 
 - [ ] Avisar na sessão de bots: **"variáveis coladas"**. A gente republica (as variáveis só valem depois de uma nova publicação).
@@ -41,7 +41,8 @@ Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · 
 
 ### 5. Testar
 - [ ] Do seu celular cadastrado, mande "oi" para o número de teste e faça um pedido completo.
-- [ ] Conferir: pedido chega no(s) celular(es) de `DISTRIBUIDORA_WA` e aparece no painel (usuário qualquer, senha = `PAINEL_SENHA`).
+- [ ] Conferir: pedido chega no(s) celular(es) de `DISTRIBUIDORA_WA` e aparece no painel (usuário = seu nome, que aparece como atendente; senha = `PAINEL_SENHA`).
+- [ ] Testar o painel de conversas: pedir "atendente" pelo celular, abrir o link do aviso, **Assumir**, responder, **Devolver ao robô**.
 - [ ] Seguir o roteiro manual de `docs/testes/distribuidora.md` (parte "só no celular") ou só avisar que a equipe guia.
 
 ---

@@ -16,7 +16,7 @@
 ---
 
 ## v0 · Bot de teste (agora)
-**Estado:** código publicado em `https://bot-distribuidora-teste.vercel.app`; falta o Thiago ligar o Upstash e configurar o app da Meta.
+**Estado (02/12):** código v1 + motor multi-cliente + dashboard de conversas publicados (140 testes, deploy `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG`). Falta só a parte manual do Thiago (`docs/passo-a-passo-thiago.md`, fase 1). Itens de v1 e v2 no código já foram adiantados: endurecimento, horário, LGPD, modelo de aviso, painel por cliente, conversas com atendimento pela tela, resiliência (fila de falhas).
 
 Entregas:
 - [x] Roteiro fixo (produto → quantidade → mais itens → endereço/localização → referência → pagamento → troco → nome → confirmar).
