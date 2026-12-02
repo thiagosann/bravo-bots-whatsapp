@@ -8,8 +8,8 @@ Como adicionar um cliente: `docs/clientes.md`.
 ## Estrutura
 - `api/webhook.js`: endereço que a Meta chama (`/api/webhook`): verificação, assinatura, cliente pelo `phone_number_id`,
   todas as mensagens do lote em ordem, status de envio (`failed`), aviso à equipe com modelo fora da janela de 24 h.
-- `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` redireciona para o cliente padrão) e
-  fila de falhas (`/painel/<slug>/falhas`).
+- `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` sozinho = 404 pedindo o endereço
+  completo, sem revelar cliente) e fila de falhas (`/painel/<slug>/falhas`). Cabeçalhos de segurança em toda resposta.
 - `api/conversas.js`: dashboard de conversas (`/painel/<slug>/conversas`) e seus endpoints JSON (mesma senha e CSRF).
 - `lib/fluxo.js`: roteiro da conversa (função pura `passo(sessão, entrada, config)`). `lib/textos.js`: textos padrão.
 - `lib/clientes.js`: carrega e valida as configs, acha o cliente, lê as variáveis pelo nome. `lib/horario.js`: aberto/fechado.
@@ -41,7 +41,7 @@ Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os 
 |---|---|---|
 | `WA_PHONE_ID__<SLUG>` | sim | "Phone number ID" do número do cliente. É assim que o bot sabe de qual cliente é a mensagem. |
 | `EQUIPE_WA__<SLUG>` | sim | Celular(es) da equipe que recebe pedidos e "pediu atendente" (só dígitos com 55, vírgula para vários). Mensagens desses números são ignoradas pelo bot. |
-| `PAINEL_SENHA__<SLUG>` | sim | Senha do painel do cliente (20+ caracteres). Pode conter ":". |
+| `PAINEL_SENHA__<SLUG>` | sim | Senha do painel do cliente, **20+ caracteres** (em produção, menor que isso o painel recusa com "Senha do painel fraca"). Pode conter ":". Cada cliente com a sua variável: dois clientes com a mesma variável de senha, equipe ou Pix são recusados na carga. |
 | `PIX_CHAVE__<SLUG>` | não | Chave Pix mostrada a quem escolher Pix (sem ela: "Pix na entrega"). |
 | `WA_TOKEN__<SLUG>` | não | Token próprio do cliente; sem ele vale `WHATSAPP_TOKEN`. |
 
@@ -50,15 +50,40 @@ Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os 
 (ou `EQUIPE_WA__…`, `PAINEL_SENHA__…`, `PIX_CHAVE__…`, `WA_TOKEN__…`), o nome novo tem prioridade.
 
 ## O que o bot faz (resumo)
-- Roteiro: produto (lista, ou nome digitado; "gás" ambíguo mostra as opções) → quantidade → mais → endereço ou
-  localização → referência → pagamento (troco no dinheiro) → nome → resumo → Confirmar / Corrigir (por item) / Cancelar.
-- Comandos em qualquer etapa: `menu`, `voltar`, `cancelar` ("cancela", "quero cancelar"), `atendente`, `apagar meus dados`;
-  sim/não por texto ("s", "n", "não") nas perguntas de sim/não.
-- Horário de funcionamento por cliente: fora do horário avisa e (padrão) aceita pedido agendado para a abertura.
+- Roteiro: produto (lista, nome digitado ou apelido como "botijão"; "gás" ambíguo mostra as opções; número solto não
+  escolhe produto) → quantidade → mais → endereço ou localização → referência → pagamento (troco no dinheiro) → nome →
+  resumo → Confirmar / Corrigir (por item) / Cancelar.
+- **Validação central** (BUG-01/02): o resumo só aparece, e o pedido só é criado, com produtos, endereço (ou localização),
+  pagamento, troco válido (maior que o total atual) e nome. Faltou algo: o bot diz o que falta e pergunta só aquilo.
+  "voltar" na primeira pergunta de uma correção volta à lista do Corrigir sem apagar o valor antigo.
+- Limites de texto livre (N-8): endereço 200, referência 120, nome 60, troco 20 caracteres. Troco gravado como número
+  ("1.000" = mil; igual ao total = não precisa de troco). Totais arredondados em centavos.
+- Taxa de entrega aparece como linha "Entrega" no resumo, no aviso à equipe e no painel. O pedido grava nome, preço de cada
+  item e a taxa da época: mudar o preço na config não altera pedidos antigos.
+- Comandos em qualquer etapa: `menu`, `voltar`, `cancelar` ("cancela", "quero cancelar"), `atendente`, `apagar meus dados`
+  (também com pontuação e frases como "excluir minha conta", "esqueça meus dados"), `horário`, `ajuda` e `cadê meu pedido`
+  (responde a situação do último pedido); sim/não por texto ("s", "n", "não") nas perguntas de sim/não. "oi", "12345678" e
+  similares não viram endereço nem nome.
+- Limites por contato (N-3; `limites` na config, padrão 30 mensagens/min, 300/dia e 5 pedidos/dia): acima disso o bot
+  ignora a mensagem (log `limite_contato` sem dado pessoal) e avisa 1 vez por janela; o 6º pedido do dia é recusado com
+  a sugestão de falar com a equipe.
+- Horário de funcionamento por cliente: fora do horário avisa e (padrão) aceita pedido agendado para a abertura. O pedido
+  agendado fica no painel **do dia da entrega** e também no do dia em que foi feito (marcado "agendado para dd/mm"; só
+  soma no total do dia da entrega). Fechado e sem agendamento: "menu" apaga a sessão antiga.
 - LGPD: aviso de privacidade na 1ª mensagem do contato; `apagar meus dados` apaga a sessão e anonimiza os pedidos;
-  pedidos guardam dados pessoais por `retencaoDias` (padrão 90) contados da criação.
+  pedidos guardam dados pessoais por `retencaoDias` (padrão 90) contados da criação. Desistir ([Não]) volta ao pedido em
+  andamento.
+- **Apagar com pedido em aberto (BUG-06):** pedido com status Novo ou Saiu para entrega **não** é anonimizado na hora: fica
+  marcado "apagar após concluir" (o painel mostra "🗑️ cliente pediu para apagar os dados") e é anonimizado no momento em
+  que a equipe marca Entregue ou Cancelado no painel. O cliente recebe: "O pedido em andamento #N ainda precisa do seu
+  nome, telefone e endereço para a entrega. Esses dados serão apagados logo depois que ele for entregue ou cancelado."
+  Todo o resto (sessão, conversa, falhas, pedidos já concluídos) é apagado na hora. O aviso de "Entregue" a esse cliente
+  sai sem recriar o histórico de conversa. Se o pedido nunca for concluído, os dados saem pelo prazo normal de retenção.
 - Aviso à equipe: texto livre; se a Meta recusar (na hora ou por status `failed`), manda o modelo `aviso_novo_pedido`;
   falha final aparece no painel ("Avisos à equipe que falharam neste dia").
+- Equipe sem número (`EQUIPE_WA__<SLUG>` vazia): log `equipe_vazia` (erro, sem dado pessoal), contadores "aviso que falhou"
+  e "equipe vazia" no painel com alerta vermelho; ao pedir atendente o cliente ouve um texto neutro ("ficou registrado"),
+  não "avisei a equipe".
 - Painel: pedidos do dia, navegação entre dias, total do dia, mudar status (Saiu/Entregue avisam o cliente no WhatsApp),
   limite de 10 senhas erradas por IP (bloqueio de 15 min), "Ver conversa" em cada pedido, marca "⚠️ aviso não entregue"
   quando a confirmação ao cliente ou o aviso à equipe falhou (na hora ou depois, pelo status `failed` da Meta).
@@ -88,8 +113,9 @@ Para a equipe acompanhar as conversas e, quando preciso, atender pelo mesmo núm
   dela a caixa fica desligada com a explicação) assume sozinho se ninguém assumiu. **Devolver ao robô**: volta ao menu e,
   dentro da janela, o cliente recebe o menu com o texto `devolvido`.
 - O aviso "Cliente pediu atendente" no WhatsApp da equipe continua e agora traz o link direto da conversa.
-- Atualização: a página consulta a cada 10 s só a versão das conversas (1 comando no Redis) e recarrega lista/conversa
-  quando algo mudou. Com a aba escondida não consulta nada.
+- Atualização: a página consulta a cada 30 s só a versão das conversas (1 comando no Redis) e recarrega a lista quando algo
+  mudou; a conversa aberta só recarrega se ela mesma mudou (ou a cada 2 min, para os ✓✓). Aba escondida: não consulta.
+  10 min sem mexer na tela: pausa ("Atualização pausada") até o próximo toque.
 - O que é guardado: texto das mensagens (mídia não é baixada: só "[áudio]", "[imagem]" etc.), por `retencaoConversasDias`
   (padrão 30, **proposta a aprovar**) contados da última atividade, até 300 mensagens por contato. "apagar meus dados"
   apaga histórico, índice, não lidas e status. `conversas: false` na config desliga tudo.
@@ -97,7 +123,8 @@ Para a equipe acompanhar as conversas e, quando preciso, atender pelo mesmo núm
 
 ## Como rodar os testes
 
-Precisa de Node 20 ou mais novo. Não há dependências para instalar.
+Precisa de Node 22 ou mais novo (`engines` no `package.json`; a Vercel usa a versão mais nova disponível que atenda,
+hoje com aviso de que sobe sozinha a cada versão maior). Não há dependências para instalar.
 
 ```
 cd bots/distribuidora
@@ -114,7 +141,10 @@ ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instala
 Só o que está no repositório vai para a Vercel (sem editar arquivos direto na Vercel). Vão só os arquivos de runtime:
 `api/`, `lib/`, `clientes/index.js`, `clientes/<slug>/config.js`, `public/`, `package.json`, `vercel.json`
 (`test/`, `scripts/`, `clientes/_modelo/` e este arquivo ficam de fora, ver `.vercelignore`). Depois de publicar, conferir:
-`GET /api/webhook` sem token = 403; `POST /api/webhook` sem `APP_SECRET` = 503 (ou 401 com assinatura errada);
-`/painel` = 302 para `/painel/<padrão>`; `/painel/<slug>`, `/painel/<slug>/falhas`, `/painel/<slug>/conversas` e
-`/painel/<slug>/conversas/lista|estado|ver` sem senha = 401 (ou 503 "banco não configurado" se faltar o Redis);
+`GET /api/webhook` sem token = 403; `POST /api/webhook` sem `APP_SECRET` (ou sem Redis) = 503 (ou 401 com assinatura errada);
+`/painel` = 404 ("use o endereço completo"); `/painel/<slug>`, `/painel/<slug>/falhas`, `/painel/<slug>/conversas` e
+`/painel/<slug>/conversas/lista|estado|ver` sem senha ou com senha errada = 401 (com a senha certa e sem Redis: 503
+"banco não configurado"; com senha de menos de 20 caracteres: 503 "senha do painel fraca"); `/painel/nao-existe` e
+`/painel/<slug inativo>` = o mesmo 401; cabeçalhos `X-Frame-Options: DENY`, `Content-Security-Policy` com
+`frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` presentes;
 `/lib/fluxo.js` e `/clientes/index.js` = 404.

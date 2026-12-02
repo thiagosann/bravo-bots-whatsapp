@@ -177,7 +177,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
   // Custo no Upstash (docs/clientes.md §5): a cada 30 s só a versão (1 comando); lista e conversa só recarregam quando
   // algo mudou. Aba escondida = nada. 10 min sem mexer na tela = pausa até a próxima interação.
   const POLL_MS = 30000, INATIVO_MS = 600000;
-  let ultimoUso = Date.now(), pausado = false;
+  let ultimoUso = Date.now(), pausado = false, emAberta = null, cargaAberta = 0;
   let versao = null, aberta = new URLSearchParams(location.search).get("id"), itens = [], verTel = false, atual = null;
   const $ = (id) => document.getElementById(id);
   // cria elementos só com textContent: texto do cliente nunca vira HTML
@@ -218,7 +218,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
     }
   }
   function desenharConversa(c) {
-    atual = c;
+    atual = c; emAberta = c.msgs.length ? c.msgs[c.msgs.length - 1].em : null; cargaAberta = Date.now();
     const cab = el("div", { id: "cab" },
       el("button", { id: "voltar", class: "acao sec", type: "button", onclick: fechar }, "← Conversas"),
       el("div", {}, el("b", {}, c.nome || "(sem nome)"), " ", el("span", { class: "tel" }, c.telCompleto || c.tel), " ",
@@ -272,7 +272,10 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
       const d = await j(B + "/estado");
       if (forcar || d.v !== versao) {
         const rascunho = $("texto")?.value || "";
-        await carregarLista(); await carregarConversa();
+        await carregarLista();
+        // a conversa aberta só recarrega se ela mudou (nova mensagem/não lidas) ou a cada 2 min (status ✓✓): economiza comandos
+        const it = itens.find(x => x.id === aberta);
+        if (forcar || !it || it.em !== emAberta || it.naoLidas || Date.now() - cargaAberta > 120000) await carregarConversa();
         if (rascunho && $("texto") && !$("texto").disabled) $("texto").value = rascunho;
       }
       if (!forcar) erro("");

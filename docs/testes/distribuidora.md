@@ -277,6 +277,37 @@ Gravidade: **bloqueia** = não liberar à distribuidora real antes de corrigir; 
 | BUG-19 | menor | Item de lista antigo tocado na quantidade/"mais algum" é ignorado com mensagem confusa |
 | BUG-20 | menor | "voltar" até o produto e escolher outro mantém o item antigo no pedido |
 
+### Situação em 2026-12-02 (rodada de correções do dev-bots)
+
+Todos os 20 corrigidos, cada um com teste automático que falha sem a correção (`test/correcoes.test.mjs`, nome do teste começa
+pelo id; mutação conferida em BUG-01/02 e BUG-06). `npm test`: 140 verdes. Deploy `dpl_HdVRTe3RhrAaJxtB3E1VUMTT5LZD`.
+
+| Id | Situação | Como ficou |
+|---|---|---|
+| BUG-01 | **RESOLVIDO** | Validação central (`pendencia()` em `lib/fluxo.js`) antes do resumo e antes de criar o pedido: sem produtos, endereço/localização, pagamento, troco válido ou nome, o bot pergunta o que falta. Corrigir não apaga nada; "voltar" na 1ª pergunta da correção volta à lista do Corrigir com os valores antigos; botão Confirmar antigo na lista do Corrigir só mostra o resumo. 3 testes "BUG-01" |
+| BUG-02 | **RESOLVIDO** | troco revalidado pela validação central ("O total agora é R$ 2100,00, então o troco para R$ 300,00 não serve mais") |
+| BUG-03 | **RESOLVIDO** | equipe vazia: log `equipe_vazia` (erro, sem dado pessoal), contadores `aviso_falhou` e `equipe_vazia`, alerta no painel; atendente com texto neutro ("ficou registrado"). O texto padrão do atendente também deixou de prometer ("Avisei a nossa equipe... assim que possível") |
+| BUG-04 | **RESOLVIDO** | pedido agendado: `dia` = dia da entrega; aparece no painel desse dia ("feito em dd/mm") e no do dia em que foi feito ("agendado para dd/mm", fora do total) |
+| BUG-05 | **RESOLVIDO** | sem pontuação + palavras-chave (apagar/excluir/remover/esquecer... + dados/conta/cadastro, ou "LGPD") em frase de até 80 caracteres |
+| BUG-06 | **RESOLVIDO** | pedido Novo/Saiu fica "apagar após concluir" e é anonimizado ao marcar Entregue/Cancelado; o cliente é avisado; o resto apaga na hora (documentado no `LEIA.md`) |
+| BUG-07 | **RESOLVIDO** (pelo N-2) | teste "BUG-07" reproduz os passos: 500, marca liberada, reenvio respondido |
+| BUG-08 | **RESOLVIDO** | pedido grava `nome` e `preco` por item, `subtotal` e `taxa`; painel e aviso usam o gravado |
+| BUG-09 | **RESOLVIDO** | linha "• Entrega — R$ x" no resumo, no aviso à equipe e no painel |
+| BUG-10 | **RESOLVIDO** | `?dia=` só aceita data real; senão abre hoje |
+| BUG-11 | **RESOLVIDO** | endereço até 200 caracteres (N-8); se o resumo passar de 1024, os itens são resumidos e pagamento/nome sempre aparecem |
+| BUG-12 | **RESOLVIDO** | número solto no produto: "Primeiro escolha o produto..." |
+| BUG-13 | **RESOLVIDO** | cumprimento, só número ou uma palavra não viram endereço; "oi/ajuda/horário" não viram nome; comandos `horário`, `ajuda`, `cadê meu pedido`; produto não achado diz "Não encontrei"; apelidos de exemplo (botijão, P13, galão, garrafão) na config de teste e frase com apelido ("quero um botijão de gás") |
+| BUG-14 | **RESOLVIDO** | troco gravado como número ("troco p/ 300" = 300; "1.000" = 1000), igual ao total recusado com explicação, totais em centavos |
+| BUG-15 | **RESOLVIDO** | `horario.semana` sem nenhum dia/faixa recusado; senha < 20 recusada em produção (N-9) |
+| BUG-16 | **RESOLVIDO** | qualquer segmento após `/painel/` é o slug; slug inválido = 401 igual a inexistente (N-10) |
+| BUG-17 | **RESOLVIDO** | fechado sem agendamento: "menu" apaga a sessão antiga |
+| BUG-18 | **RESOLVIDO** | [Não] no "apagar meus dados" volta à etapa em que estava, com o carrinho |
+| BUG-19 | **RESOLVIDO** | item da lista tocado na quantidade troca o produto; em "mais algum" adiciona |
+| BUG-20 | **RESOLVIDO** | "voltar" do "mais algum" tira o último item (a quantidade dele é perguntada de novo) |
+
+Mudança de comportamento que o roteiro do celular (seção 7) deve considerar: `/painel` sozinho agora dá 404 (antes
+redirecionava); o texto do atendente mudou; troco aparece como "R$ 300,00".
+
 ### Detalhes e passos para reproduzir
 
 Relógio de teste: quarta 02/12/2026 10:00 Fortaleza, salvo indicação. "Expl." = reproduzido por script.
@@ -351,30 +382,30 @@ Situação conferida no código atual e nos 80 testes. **RESOLVIDA** = comportam
 | OBS-01 | **RESOLVIDA** | Áudio, imagem, figurinha, reação e emoji não escolhem Pix nem pulam etapas: "Não entendi" + repete a pergunta (webhook.test, 9 etapas e 6 tipos). Ressalva visual: "-" digitado já não pula a referência (é "sem conteúdo"). |
 | OBS-02 | **PENDENTE** | Endereço aceita qualquer coisa com 8+ caracteres ("aaaaaaaa", "Rua das Flores" sem número, "cadê meu pedido"). Decisão: exigir número ou "s/n" e 2 palavras, ou perguntar "tem número?"; o risco é recusar endereços válidos de bairro sem número. |
 | OBS-03 | **RESOLVIDA** | "não/nao/nenhuma/sem referência/pular" = sem referência (roteiro.test). |
-| OBS-04 | **RESOLVIDA, com ressalva** | "voltar" e Corrigir por parte existem (roteiro.test). Ressalva: BUG-01 (voltar dentro do Corrigir) e BUG-02 (troco). |
+| OBS-04 | **RESOLVIDA** | "voltar" e Corrigir por parte (roteiro.test); BUG-01 e BUG-02 resolvidos em 2026-12-02 (correcoes.test). |
 | OBS-05 | **RESOLVIDA** | "cancela", "quero cancelar", "cancelar pedido" cancelam em qualquer etapa (roteiro.test). |
 | OBS-06 | **PENDENTE (parcial)** | Resolvido: produto ambíguo mostra só as opções e letra solta não escolhe. Falta: `apelidos` do cliente real (botijão, galão, P13, "garrafão"...) e decidir o que fazer com dígitos soltos (BUG-12) e com frases ("quero 2 gás e 1 água"). |
 | OBS-07 | **PENDENTE (aceitável)** | "1,5" vira 1; "dois" não é reconhecido (repete a pergunta). Decisão: aceitar por extenso de 1 a 10? Não bloqueia. |
 | OBS-08 | **RESOLVIDA** | "continuar", "só isso", "adicionar outro", "nada" reconhecidos (roteiro.test). |
 | OBS-09 | **PENDENTE** | Mesmo produto duas vezes substitui a quantidade, sem aviso. Decisão: somar ou substituir com aviso. O "Anotado" mostra o resultado, então o risco é baixo. |
-| OBS-10 | **RESOLVIDA, com ressalva** | Troco só aceita valor maior que o total (roteiro.test). Ressalvas: BUG-02 e BUG-14. |
+| OBS-10 | **RESOLVIDA** | Troco só aceita valor maior que o total (roteiro.test); BUG-02 e BUG-14 resolvidos em 2026-12-02 (correcoes.test). |
 | OBS-11 | **RESOLVIDA** | No resumo "isso/pode ser" confirmam; "não" abre o Corrigir. |
 | OBS-12 | **RESOLVIDA** | "ok/sim" no nome usam o nome do perfil (roteiro.test). |
 | OBS-13 | **PENDENTE (parcial)** | (a) "atendente" como 1ª mensagem e (b) aviso repetido: **resolvidas**. (c) "cancelar" ainda tira o cliente do modo humano e (d) a sessão humana expira em 2 h e o robô volta a falar no meio da conversa com a pessoa (verificado). Decisão: modo humano só sai com "menu"; prazo maior (ex.: 12 h). |
 | OBS-14 | **RESOLVIDA** | Pix sem chave diz "O Pix (R$ x) é feito na entrega" (roteiro.test). |
 | OBS-15 | **RESOLVIDA** | Sessão expirada avisa "Seu pedido anterior expirou" uma vez (roteiro.test). Valida no Redis real: CT-80. |
 | OBS-16 | **PENDENTE (parcial)** | "Saiu para entrega" e "Entregue" avisam o cliente (painel.test); "Cancelar" não avisa. Decisão: avisar o cancelamento? Fora das 24 h só com modelo (custo [A CONFIRMAR], regra 4). Ver OBS-28. |
-| OBS-17 | **PENDENTE** | Depois do pedido, "obrigado"/"cadê meu pedido?" reabre o menu (verificado). Decisão: responder o status do pedido do contato ("#N está saiu para entrega") e agradecimento. |
+| OBS-17 | **PENDENTE (parcial)** | Resolvido em 2026-12-02: "cadê meu pedido" responde a situação do último pedido (correcoes.test, BUG-13). Falta: resposta a "obrigado" depois do pedido (hoje reabre o menu). |
 | OBS-18 | **PENDENTE (depende da Meta)** | Resolvido no código: o aviso cai no modelo quando o texto falha (avisos.test, simulado). Falta: **modelo `aviso_novo_pedido` aprovado na Meta**, teste de 24 h no celular e conferir o formato do número da equipe (`from` real, com ou sem o 9 [A CONFIRMAR]). |
 | OBS-19 | **RESOLVIDA** | O lote inteiro é processado na ordem (clientes.test). |
-| OBS-20 | **RESOLVIDA, com ressalva** | Trava por contato, chave de idempotência e sessão fechada antes do envio (webhook.test, 3 testes; 3 confirmações simultâneas = 1 pedido, verificado). Ressalva: BUG-07 (mensagem perdida) e pedido gravado sem entrar na lista do dia se o Redis falhar entre dois comandos (a criação do pedido não é atômica). |
+| OBS-20 | **RESOLVIDA, com ressalva menor** | Trava por contato, chave de idempotência e sessão fechada antes do envio (webhook.test, 3 testes; 3 confirmações simultâneas = 1 pedido, verificado). BUG-07 resolvido (N-2). Ressalva que sobra: pedido gravado sem entrar na lista do dia se o Redis falhar entre dois comandos (a criação do pedido não é atômica). |
 | OBS-21 | **RESOLVIDA** | Senha com ":" funciona; 10 erros bloqueiam o IP por 15 min (painel.test). Ressalva: o bloqueio vale também para a senha certa (CT-155). |
-| OBS-22 | **RESOLVIDA** | Navegação de dias, nome legível do pagamento, total do dia e saltos de status limitados (painel.test). Ressalva: BUG-10. |
+| OBS-22 | **RESOLVIDA** | Navegação de dias, nome legível do pagamento, total do dia e saltos de status limitados (painel.test); BUG-10 resolvido (correcoes.test). |
 | OBS-23 | **RESOLVIDA** | Sem `APP_SECRET` o POST responde 503 (webhook.test). Falta só confirmar com a assinatura real da Meta (CT-192). |
 | OBS-24 | **PENDENTE (decisão)** | Retenção configurável por cliente (padrão 90 dias, contada da criação), aviso de privacidade e "apagar meus dados" implementados. Decisão do Thiago com `seguranca-bots`: 90 dias serve? contato do responsável e link da política preenchidos? Ver BUG-05 e BUG-06. |
 | OBS-25 | **PENDENTE** | O contador de pedidos é por cliente (`t:<slug>:pedido:seq`) e não zera. Antes da virada: apagar as chaves `t:<slug>:*` do teste no Redis, com OK do Thiago. |
 | OBS-26 | **NOVA, PENDENTE** | Cliente sem `WA_TOKEN__<SLUG>` usa o `WHATSAPP_TOKEN` geral. Funciona na mesma conta Meta, mas é uma credencial compartilhada entre clientes; decisão de `seguranca-bots` (token por cliente exigido quando o cliente for de outro dono). |
-| OBS-27 | **NOVA, PENDENTE** | `npm run novo-cliente` cria o cliente `ativo: true` com "Produto exemplo 1/2". Se alguém criar as variáveis da Vercel antes de editar, o bot atende com produtos de exemplo. Sugestão: `ativo: false` por padrão, ou recusar produtos "exemplo" em `validarCliente`. |
+| OBS-27 | **RESOLVIDA** (2026-12-02: nasce `ativo: false`, novo-cliente.test) | `npm run novo-cliente` cria o cliente `ativo: true` com "Produto exemplo 1/2". Se alguém criar as variáveis da Vercel antes de editar, o bot atende com produtos de exemplo. Sugestão: `ativo: false` por padrão, ou recusar produtos "exemplo" em `validarCliente`. |
 | OBS-28 | **NOVA, PENDENTE** | Aviso ao cliente ("Saiu", "Entregue") é texto livre: fora da janela de 24 h a Meta pode recusar [A CONFIRMAR em developers.facebook.com] e só há log. Atinge principalmente pedidos agendados para o dia seguinte. Decisão: aceitar, ou modelo aprovado (custo [A CONFIRMAR]). |
 
 ## 6. O que só dá para testar no celular (número de teste da Meta) e o que o automático já cobre
@@ -430,11 +461,11 @@ Registrar cada resultado: data, caso (CT-nn), passou/falhou, observação, quem 
 Todos os itens precisam estar marcados **e** o Thiago precisa dar o OK (regra 2). Nada vai para cliente real antes disso.
 
 ### 8.1 Automático e código (dev-bots, qa-bots)
-- [x] `npm test` verde: 80/80 em 2026-12-01 (repetir no dia da liberação e registrar aqui).
-- [ ] **BUG-01 corrigido** (Corrigir + voltar não pode gerar pedido sem endereço), com teste automático novo. Este é o único bloqueio de código identificado hoje.
-- [ ] BUG-02, BUG-03, BUG-04, BUG-05, BUG-07, BUG-08 e BUG-09 corrigidos **ou** aceitos por escrito pelo Thiago (BUG-09 só vale se a distribuidora cobrar taxa; BUG-04 só vale se `aceitarAgendado: true`). Cada correção com teste automático.
-- [ ] BUG-06 decidido (bloquear/adiar "apagar" com pedido aberto, ou avisar a equipe) com `seguranca-bots`.
-- [ ] Bugs menores (BUG-10 a BUG-20) listados no roadmap; nenhum impede a liberação.
+- [x] `npm test` verde: 140/140 em 2026-12-02 (repetir no dia da liberação e registrar aqui).
+- [x] **BUG-01 corrigido** (Corrigir + voltar não pode gerar pedido sem endereço), com teste automático novo (2026-12-02).
+- [x] BUG-02, BUG-03, BUG-04, BUG-05, BUG-07, BUG-08 e BUG-09 corrigidos, cada um com teste automático (2026-12-02).
+- [x] BUG-06: implementado "adiar" (anonimiza ao concluir, avisa o cliente; o painel mostra a marca). Falta só o Thiago/`seguranca-bots` confirmarem a escolha.
+- [x] Bugs menores (BUG-10 a BUG-20) corrigidos (2026-12-02).
 - [ ] Decisões pendentes respondidas e anotadas em `docs/decisoes.md`: OBS-02, 06, 09, 13 (c/d), 16, 17, 24, 26, 27, 28.
 - [ ] `validarCliente` com checagem de equipe preenchida e produtos que não sejam de exemplo (BUG-03, OBS-27), ou o checklist de variáveis abaixo cumprido à mão.
 

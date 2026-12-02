@@ -190,6 +190,7 @@ test("dashboard de conversas: polling de 30 s, 1 comando por ciclo, pausa com ab
   const h = await (await cv.GET(new Request(HOST + "/painel/distribuidora-teste/conversas", { headers: AUTH }))).text();
   assert.match(h, /POLL_MS = 30000/); assert.match(h, /INATIVO_MS = 600000/);
   assert.match(h, /document\.hidden && !forcar\) return/); assert.match(h, /Atualização pausada/);
+  assert.match(h, /it\.em !== emAberta/, "conversa aberta só recarrega quando muda");
   // um ciclo = 1 comando no Redis (senha em cache na instância)
   await cv.GET(new Request(HOST + "/painel/distribuidora-teste/conversas/estado", { headers: AUTH }));
   const cmds = []; diag.aoComando = (c) => cmds.push(c);

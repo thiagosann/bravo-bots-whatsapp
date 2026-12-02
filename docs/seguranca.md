@@ -1,6 +1,6 @@
 # Segurança, privacidade e políticas (seguranca-bots)
 
-Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local).
+Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
 Regra: sem fonte oficial, o item fica [A CONFIRMAR]. Nada aqui é parecer jurídico.
 Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 
@@ -20,15 +20,15 @@ Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 | P1 | Retenção de 90 dias sem decisão | PARCIAL | agora configurável por cliente (`lib/store.js:39-42`, `config.js:352`), mas o padrão segue 90 e ninguém decidiu |
 | P1 | Token temporário da Meta | ABERTO (Thiago) | variável `WHATSAPP_TOKEN` / `WA_TOKEN__<SLUG>` |
 | P2 | Log com dado pessoal | RESOLVIDO | `lib/log.js`; todos os `log(...)` só levam slug, número do pedido e código de erro (`api/webhook.js:34,41,46,48,55,65,72,89,91,104,114,117,123,136`; `api/painel.js:268`). `lib/wa.js:202` não inclui corpo da resposta da Meta |
-| P2 | Webhook sempre 200 e pedido perdido em falha | ABERTO | `api/webhook.js:123,138`; falha só vai ao log, sem contador nem aviso (N-2) |
-| P2 | Deduplicação marca antes de concluir | ABERTO | `api/webhook.js:73` + `lib/store.js:59` (TTL agora 7 dias; a marca não é liberada se o processamento falhar) |
-| P2 | `VERIFY_TOKEN` com `===` | ABERTO (baixo) | `api/webhook.js:13` |
-| P2 | Sem limite de taxa por telefone | ABERTO | nenhum limite em `processarMensagem` (`api/webhook.js:70-109`); só o aviso de atendente tem trava de 10 min (`lib/store.js:67`) |
+| P2 | Webhook sempre 200 e pedido perdido em falha | RESOLVIDO (2026-12-01, N-2) | 500 para a Meta reenviar, fila de falhas na 3ª falha (`resiliencia.test.mjs`) |
+| P2 | Deduplicação marca antes de concluir | RESOLVIDO (2026-12-01, N-2) | marca só no fim, trava de 60 s (`resiliencia.test.mjs`; BUG-07 em `correcoes.test.mjs`) |
+| P2 | `VERIFY_TOKEN` com `===` | RESOLVIDO (2026-12-02) | `api/webhook.js` `igualSeguro` (hash + `timingSafeEqual`); teste "P3: VERIFY_TOKEN comparado em tempo constante" (`seguranca.test.mjs`) |
+| P2 | Sem limite de taxa por telefone | RESOLVIDO (2026-12-02, N-3) | ver N-3 abaixo |
 | P2 | Redis sem separação por cliente | PARCIAL | prefixo `t:<slug>:` obrigatório e validado (`lib/store.js:32,40-41`), teste de isolamento existe; mesmo banco/token Redis para todos (N-5) |
-| P3 | Sem cabeçalhos de segurança | ABERTO | `vercel.json:6` só tem `X-Robots-Tag`. Painel tem `Cache-Control: no-store` (`api/painel.js:204`) |
+| P3 | Sem cabeçalhos de segurança | RESOLVIDO (2026-12-02, N-6) | `vercel.json` (todas as rotas) e `comSeg()` em `api/painel.js` (painel e conversas); conferido no ar |
 | P3 | `meta refresh` com dado em tela | ABERTO (aceito) | `api/painel.js:240` (60 s) |
 | P3 | Segredo colado no repositório | PARCIAL | `.gitignore` cobre `.env*`; varredura do histórico (23 commits, todas as branches) sem segredo; secret scanning do GitHub ainda precisa ser ativado pelo Thiago |
-| P3 | Fallback em memória sem erro (achado 10 da seção 3 antiga) | ABERTO, subiu para P1 | `lib/store.js:5-13`, ver N-1 |
+| P3 | Fallback em memória sem erro (achado 10 da seção 3 antiga) | RESOLVIDO (2026-12-01, N-1) | `lib/store.js` `bancoOk`/`semBanco` (`resiliencia.test.mjs`) |
 
 ### 1.2 Achados novos
 
@@ -50,6 +50,33 @@ Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 | P3 | N-14 | Exceção em `GET /painel` (Redis fora) não é tratada; a mensagem do Upstash (`redis: ...`) cai no log da Vercel e a página dá 500 genérico. Chaves têm telefone, e erros do Redis podem citá-las | `lib/store.js:16`, `api/painel.js:219-248` | `try/catch` no GET/POST do painel com `log("erro_painel", {codigo})` e página "tente de novo"; em `cmd()` lançar erro sem repetir o texto do Redis. `fetch` do Redis sem `AbortSignal.timeout` (:14) |
 | P3 | N-15 | Node `>=20` em `package.json:6`: o Node 20 saiu de suporte em abril de 2026 [A CONFIRMAR em nodejs.org/en/about/previous-releases e na lista de runtimes da Vercel]. Não há dependências npm (nada a auditar), então o risco é só o runtime | `package.json:6` | Subir para 22 (ou 24) e conferir em Vercel › Settings › Node.js Version |
 | P3 | N-16 | Direito de acesso/portabilidade (art. 18, II e V) não tem comando; só apagar | `lib/fluxo.js` | Atender manualmente (4.5) até existir comando "meus dados" |
+
+### 1.2.1 Situação dos achados novos (rodada de correções do dev-bots, 2026-12-02)
+
+`npm test`: 140 testes verdes (108 anteriores + 32 novos em `test/correcoes.test.mjs` e `test/seguranca.test.mjs`). Cada
+correção abaixo tem teste que falha sem ela (mutação conferida em N-3, N-10, P3 e no "senha errada sem banco"). Deploy
+de produção `dpl_HdVRTe3RhrAaJxtB3E1VUMTT5LZD` conferido no ar.
+
+| Id | Situação | Onde / teste |
+|---|---|---|
+| N-1 | **RESOLVIDO** (2026-12-01) | `resiliencia.test.mjs` "N-1: ..." |
+| N-2 | **RESOLVIDO** (2026-12-01) | `resiliencia.test.mjs` "N-2: ..." e fila de falhas |
+| N-3 | **RESOLVIDO** | `limites` por cliente (padrão 30 msgs/min, 300/dia, 5 pedidos/dia), chaves com hash do telefone (somem em até 2 dias), acima do limite ignora com log `limite_contato`/`limite_pedidos` sem dado pessoal e avisa 1 vez por janela. Testes "N-3: ..." (2). Valores padrão a confirmar com o Thiago |
+| N-4 | ABERTO (aceito) | sem mudança nesta rodada |
+| N-5 | ABERTO (decisão do Thiago) | sem mudança |
+| N-6 | **RESOLVIDO** | `X-Frame-Options: DENY`, CSP com `frame-ancestors 'none'` (painel: `default-src 'none'`...), `nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy`, em `vercel.json` e nas respostas. Teste "N-6: ..." |
+| N-7 | ABERTO | depende de `privacidade.contato`/`link` reais (Thiago + advogado) |
+| N-8 | **RESOLVIDO** | limites: endereço 200, referência 120, nome 60, troco 20 (nome do perfil cortado em 60); aviso à equipe com `preview_url: false`. Teste "BUG-11/N-8: ..." |
+| N-9 | **RESOLVIDO** | em produção (`VERCEL`), senha < 20 caracteres: painel e conversas respondem 503 "Senha do painel fraca" a quem tem a senha (sem senha/errada: 401). Teste "N-9: ..." |
+| N-10 | **RESOLVIDO** | slug inexistente = 401 idêntico ao do cliente existente (também com senha errada e sem banco); `/painel` sem cliente = 404 sem revelar nenhum slug. Testes "N-10/N-11: ...", "N-10: /painel sem cliente...", "BUG-16: ..." e N-1 (senha errada sem banco) |
+| N-11 | **RESOLVIDO** | cliente `ativo: false` não abre painel nem conversas (401 igual a inexistente). Teste "N-10/N-11: ..." |
+| N-12 | **RESOLVIDO** | a mesma variável de senha, equipe ou Pix em dois clientes = os dois recusados na carga (log `variavel_em_mais_de_um_cliente`). Teste "N-12: ..." |
+| N-13 | ABERTO (aceito no teste) | sem mudança |
+| N-14 | **RESOLVIDO** | `try/catch` em GET/POST do painel e das conversas (500 "erro temporário", log `erro_painel` só com o código), `fetch` do Redis com `AbortSignal.timeout(5000)` e erro sem chave/texto do Redis. Teste "N-14: ..." |
+| N-15 | **RESOLVIDO** | `engines.node` = `">=22"`; deploy aceito pela Vercel (aviso dela: ">=22" sobe sozinho a cada versão maior; o projeto está em 26.x). Teste "N-15: ..." |
+| N-16 | ABERTO | atendimento manual (4.5) |
+| P3 VERIFY_TOKEN | **RESOLVIDO** | ver tabela 1.1 |
+| OBS-27 | **RESOLVIDO** | `npm run novo-cliente` cria o cliente com `ativo: false` (`novo-cliente.test.mjs`) |
 
 ### 1.3 O que foi verificado e está correto
 - **Isolamento entre clientes:** o cliente vem só de `value.metadata.phone_number_id` (`api/webhook.js:113`) depois da assinatura; id desconhecido, inativo ou repetido em dois clientes = ignorado (`lib/clientes.js:165-171`). Forjar um `phone_number_id` exige o `APP_SECRET` (assinatura cobre o corpo inteiro). Todas as chaves do Redis passam por `k()` com prefixo `t:<slug>:` e o slug é validado (`lib/store.js:32,40-41`); slug não aceita ":" nem maiúsculas, então `t:a:` e `t:a-b:` nunca colidem. Painel: slug do caminho com regex `[a-z0-9-]+` e busca exata na lista (`api/painel.js:160,214`); a senha, o token CSRF e o limite de tentativas são por cliente (`:176,193`), então a senha de A não abre B. Pedido `n` é sequência por cliente (`pedido:seq` com prefixo).
@@ -215,16 +242,16 @@ Marcar cada item com data e responsável no diário.
 - [x] Logs sem dado pessoal
 - [x] Aviso de privacidade e "apagar meus dados" implementados
 - [x] Isolamento por prefixo `t:<slug>:` testado
-- [ ] N-1: Redis obrigatório em produção (sem fallback em memória)
-- [ ] N-2: falha ao processar não perde o pedido (liberar marca, contador, alerta)
-- [ ] N-3: limite de mensagens e pedidos por telefone
-- [ ] N-6: cabeçalhos de segurança no `vercel.json` (frame, CSP, nosniff, referrer)
-- [ ] N-8: limite de tamanho do texto livre e sem prévia de link no aviso à equipe
-- [ ] N-9: senha do painel com mínimo de 20 caracteres imposto
+- [x] N-1: Redis obrigatório em produção (sem fallback em memória) — 2026-12-01
+- [x] N-2: falha ao processar não perde o pedido (liberar marca, contador, alerta) — 2026-12-01
+- [x] N-3: limite de mensagens e pedidos por telefone — 2026-12-02 (valores padrão a confirmar com o Thiago)
+- [x] N-6: cabeçalhos de segurança no `vercel.json` (frame, CSP, nosniff, referrer) — 2026-12-02
+- [x] N-8: limite de tamanho do texto livre e sem prévia de link no aviso à equipe — 2026-12-02
+- [x] N-9: senha do painel com mínimo de 20 caracteres imposto — 2026-12-02 (a senha atual da Vercel precisa ter 20+)
 - [ ] N-7: `privacidade.contato` e `privacidade.link` obrigatórios
 - [ ] Janela do `?dia=` e máscara de telefone no painel (decisão do Thiago)
-- [ ] Teste de falha do Redis e de repetição após erro (qa-bots)
-- [ ] Node 22 ou mais novo (N-15)
+- [x] Teste de falha do Redis e de repetição após erro (automático: `resiliencia.test.mjs`, BUG-07 e N-14)
+- [x] Node 22 ou mais novo (N-15) — 2026-12-02
 
 **LGPD**
 - [ ] Contrato/termo de tratamento de dados assinado com a distribuidora (advogado)

@@ -23,6 +23,7 @@ Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo
 
 | Campo | O que preencher |
 |---|---|
+| `ativo` | nasce `false` (OBS-27): o bot não atende e o painel não abre. Mude para `true` só depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago |
 | `nome` | nome mostrado ao cliente final e no painel |
 | `fuso` | fuso do negócio (`America/Fortaleza`, `America/Sao_Paulo`...) |
 | `produtos` | id, nome, preço (só os 9 primeiros aparecem na lista do WhatsApp); `apelidos` opcionais |
@@ -34,6 +35,7 @@ Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo
 | `conversas` | `true` (padrão) liga o dashboard de conversas e o registro das mensagens; `false` desliga |
 | `retencaoConversasDias` | prazo do histórico das conversas, contado da última atividade (padrão 30; proposta a aprovar; 1 a 365) |
 | `privacidade` | contato do responsável e link da política (aparecem no aviso de privacidade) |
+| `limites` | opcional (N-3): `{ msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 }` por contato (esses são os padrões) |
 | `textos` | só os textos que mudam (lista em `lib/textos.js`) |
 | `env` | **nomes** das variáveis da Vercel (já vêm preenchidos pelo script) |
 
@@ -81,11 +83,13 @@ Atualize o status no painel quando o pedido sair para entrega.
 ## 4. Testar
 1. `npm test` verde.
 2. Publicar (só arquivos de runtime, ver `bots/distribuidora/LEIA.md`).
-3. Conferir: `/painel/<slug>` pede senha (401) e abre com a senha do cliente; a senha de outro cliente não abre.
+3. Conferir: `/painel/<slug>` pede senha (401) e abre com a senha do cliente; a senha de outro cliente não abre. Se aparecer
+   "Senha do painel fraca", a senha tem menos de 20 caracteres: trocar na Vercel e publicar de novo.
 4. Do celular cadastrado como testador: "oi" → saudação com o nome do cliente, aviso de privacidade e produtos dele;
    fazer um pedido; ver o aviso no celular da equipe e o pedido no painel; "Saiu para entrega" avisa o cliente.
 5. Fora do horário configurado: "oi" mostra "Estamos fechados agora" com o horário de abertura.
-6. "apagar meus dados" → confirmação → pedidos ficam sem nome/telefone/endereço no painel.
+6. "apagar meus dados" → confirmação → pedidos concluídos ficam sem nome/telefone/endereço no painel; pedido em aberto fica
+   marcado "🗑️ cliente pediu para apagar os dados" e é anonimizado quando a equipe marca Entregue ou Cancelado.
 7. "atendente" → a equipe recebe o aviso com o link → abrir `/painel/<slug>/conversas`, **Assumir**, responder, conferir que
    o robô fica quieto, **Devolver ao robô** e ver o menu chegar no celular de teste.
 
@@ -106,22 +110,35 @@ LGPD: o histórico guarda o texto das conversas (nada de mídia, só marcadores 
 "apagar meus dados" apaga tudo do contato. Telefone mascarado na lista (botão "ver telefone" na conversa). Avisar no
 termo com o cliente que as conversas ficam registradas por esse prazo.
 
-**Custo no Upstash (estimativa; preço e cota do plano em `custos.md`: grátis até 500 mil comandos/mês):**
+**Custo no Upstash (estimativa revisada em 2026-12-02; preço e cota do plano em `custos.md`: grátis até 500 mil comandos/mês):**
 
 | O quê | Comandos |
 |---|---|
-| Mensagem recebida | +9 (registro 8 + trava de processamento 1) |
+| Mensagem recebida (registro no histórico) | +8 |
 | Mensagem enviada ao contato (robô, atendente, avisos) | +7 |
 | Status de entrega (entregue e lida; "enviada" já sai no envio) | 3 cada, ~6 por mensagem enviada |
-| Tela aberta e visível, sem novidade | 1 a cada 10 s = 360/h (aba escondida = 0) |
-| Recarga quando algo muda | lista 4 + conversa 4 (+2 ao marcar como lida) |
+| Tela aberta, visível e em uso, sem novidade | **1 a cada 30 s = 120/h** (antes 360/h). Aba escondida = 0. 10 min sem tocar na tela = pausa = 0 |
+| Recarga quando algo muda | lista 4; a conversa aberta (+4, +2 ao marcar como lida) só quando ela mesma mudou ou a cada 2 min |
 
-Exemplo (30 conversas/dia com ~10 mensagens recebidas e ~10 enviadas cada, tela aberta 10 h/dia): registro ~6,6 mil/dia
-(~200 mil/mês) + tela ~108 mil/mês + recargas ~80 mil/mês = **~390 mil comandos/mês** além do que o bot e o painel de
-pedidos já gastam (~158 mil/mês em `custos.md`): **~550 mil, passa um pouco do grátis** (≈ US$ 0,10/mês no pay-as-you-go,
-[A CONFIRMAR] o preço vigente). No teste, com poucas mensagens, fica bem abaixo. Se precisar caber no grátis: fechar a aba
-quando não estiver atendendo, aumentar o intervalo (`POLL_MS` em `api/conversas.js`) ou `conversas: false`. Mudar de plano
-só com aprovação do Thiago (regra 4).
+Cenário (30 conversas/dia com ~10 mensagens recebidas e ~10 enviadas cada, tela aberta 10 h/dia), por mês:
+
+| Parte | Comandos/mês |
+|---|---|
+| Registro das conversas: 300 recebidas × 8 + 300 enviadas × 7 + 600 status × 3 = 6,3 mil/dia | ~189 mil |
+| Tela: 1.200 ciclos/dia × 1 comando (+ ~60/dia de senha fora do cache da instância) | ~38 mil |
+| Recargas: ~300/dia (conversas concentradas em ~2,5 h de atividade, 1 recarga por ciclo de 30 s) × ~5 | ~45 mil |
+| **Dashboard (pior caso: tela em uso as 10 h)** | **~272 mil** |
+| Bot (30 pedidos/dia: ~86 comandos por pedido = 9 mensagens × ~8 (trava/marca do N-2, limites do N-3, sessão) + ~14 para gravar e avisar) | ~77 mil |
+| Painel de pedidos aberto 12 h/dia (recarga 60 s × 4 comandos: LRANGE, MGET, MGET de contadores, LLEN) | ~86 mil |
+| **Total** | **~435 mil (87% do grátis; folga ~65 mil)** |
+
+Com a pausa por inatividade cobrindo metade do dia (uso real), tela e recargas caem pela metade: **~395 mil (79%)**.
+Antes deste ajuste (polling 10 s, conversa recarregada a cada mudança) o mesmo cenário dava ~550 mil (acima do grátis).
+O que mais pesa é o registro das mensagens (proporcional ao movimento, não à tela). Se o movimento crescer (ex.: 60
+conversas/dia), o registro dobra e passa do grátis: aí as opções são registrar só o status "lida" (−27 mil/mês por 30
+conversas), `conversas: false`, ou o pay-as-you-go (US$ 0,20 por 100 mil comandos, [A CONFIRMAR] em
+upstash.com/pricing/redis), que só com aprovação do Thiago (regra 4). Números são estimativa (contagem pelo código e pelos
+testes "custo no Redis"), não medição: conferir no console do Upstash na primeira semana real.
 
 ## 6. Mensagens com erro (fila de falhas)
 Quando o robô não consegue processar uma mensagem (ex.: Redis fora do ar), o webhook responde 500 e a Meta reenvia. Na 3ª
