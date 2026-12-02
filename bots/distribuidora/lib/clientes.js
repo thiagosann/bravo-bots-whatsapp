@@ -35,6 +35,9 @@ export function validarCliente(c) {
   for (const p of c.pagamentos || []) if (!/^[a-z0-9_-]{1,20}$/.test(p.id || "") || !p.nome) e.push(`pagamento inválido: ${p.id}`);
   if (!(Number(c.entrega?.taxa) >= 0)) e.push("entrega.taxa");
   if (c.horario) {
+    // BUG-15: horário sem nenhum dia/faixa deixaria o bot sempre fechado ("Abrimos  às .")
+    const semana = c.horario.semana;
+    if (!semana || typeof semana !== "object" || !Object.values(semana).some(f => Array.isArray(f) && f.length)) e.push("horario.semana: nenhum dia com horário");
     for (const [d, faixas] of Object.entries(c.horario.semana || {})) {
       if (!DIAS.includes(d)) e.push(`horario.semana: dia "${d}"`);
       for (const f of faixas || []) if (!Array.isArray(f) || f.length !== 2 || !HORA.test(f[0]) || !HORA.test(f[1]) || f[0] >= f[1]) e.push(`horario ${d}: faixa inválida`);
@@ -43,11 +46,33 @@ export function validarCliente(c) {
   if (c.modeloAviso && (!/^[a-z0-9_]{1,512}$/.test(c.modeloAviso.nome || "") || !c.modeloAviso.idioma)) e.push("modeloAviso: nome/idioma");
   if (c.retencaoConversasDias != null && !(Number.isInteger(c.retencaoConversasDias) && c.retencaoConversasDias >= 1 && c.retencaoConversasDias <= 365)) e.push("retencaoConversasDias: 1 a 365");
   if (c.conversas != null && typeof c.conversas !== "boolean") e.push("conversas: true ou false");
+  if (c.limites != null) for (const [kk, v] of Object.entries(c.limites)) if (!(kk in LIMITES_PADRAO) || !(Number.isInteger(v) && v >= 1 && v <= 100000)) e.push(`limites.${kk}: número inteiro de 1 a 100000`);
   return e;
 }
 
-export const clientesValidos = () => CLIENTES.filter(c => validarCliente(c).length === 0);
-export const clientePorSlug = (slug) => clientesValidos().find(c => c.slug === slug) || null;
+// N-3: limites por contato (cada cliente pode mudar em `limites` da config)
+export const LIMITES_PADRAO = { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 };
+export const limites = (cfg) => ({ ...LIMITES_PADRAO, ...(cfg.limites || {}) });
+
+// N-12: a mesma variável de senha/equipe/Pix em dois clientes = os dois ficam fora (falha fechada, como o phoneId).
+const CAMPOS_EXCLUSIVOS = ["senhaPainel", "equipe", "pix"];
+const avisados = new Set();
+export function conflitosEnv(lista) {
+  const dono = new Map(), ruins = new Map();
+  for (const c of lista) for (const campo of CAMPOS_EXCLUSIVOS) for (const n of [].concat(c.env?.[campo] || [])) {
+    const outro = dono.get(n);
+    if (outro && outro !== c.slug) { ruins.set(c.slug, n); ruins.set(outro, n); } else dono.set(n, c.slug);
+  }
+  return ruins; // slug -> nome da variável repetida
+}
+export const clientesValidos = () => {
+  const ok = CLIENTES.filter(c => validarCliente(c).length === 0);
+  const ruins = conflitosEnv(ok);
+  for (const [slug, n] of ruins) if (!avisados.has(slug + n)) { avisados.add(slug + n); log("variavel_em_mais_de_um_cliente", { cliente: slug, variavel: n }, "erro"); }
+  return ruins.size ? ok.filter(c => !ruins.has(c.slug)) : ok;
+};
+// N-11: o painel só abre cliente ativo (inativo responde igual a inexistente)
+export const clientePorSlug = (slug) => clientesValidos().find(c => c.slug === slug && c.ativo !== false) || null;
 export const clientePadrao = () => clientesValidos()[0] || null;
 
 // Cliente dono do número que recebeu a mensagem. Desconhecido, inativo ou ambíguo = null.

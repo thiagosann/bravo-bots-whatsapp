@@ -111,7 +111,8 @@ test("store e webhook contra Redis real (ponte REST local)", { skip: pular }, as
   assert.equal(await st.removerFalha(f2.id), true); assert.equal(await st.contarFalhas(), 1);
 
   // apagar meus dados: nada com o telefone ou o id da conversa sobra
-  assert.equal(await st.apagarTitular(wa), 1);
+  await st.salvarPedido({ ...(await st.getPedido(p.n)), status: "entregue" }); // em aberto: BUG-06 (só depois de concluir)
+  assert.deepEqual(await st.apagarTitular(wa), { n: 1, pendentes: [] });
   const chaves = await cli.cmd(["KEYS", P + "*"]);
   assert.ok(!chaves.some(k => k.includes(wa) || k.includes(idConversa(wa))), chaves.join(","));
   assert.equal(await st.contarFalhas(), 0, "falha do contato apagada");

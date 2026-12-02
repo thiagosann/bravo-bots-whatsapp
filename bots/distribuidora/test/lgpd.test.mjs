@@ -18,7 +18,7 @@ test("aviso de privacidade só na primeira mensagem do contato (no corpo do menu
   // primeira mensagem = atendente: o aviso vai junto do texto
   const de2 = novoCliente();
   r = await post(de2, T("atendente"));
-  assert.match(texto(r.cliente[0]), /chamei uma pessoa[\s\S]*🔒/);
+  assert.match(texto(r.cliente[0]), /Avisei a nossa equipe[\s\S]*🔒/);
 });
 
 test("aviso de privacidade usa contato/link da config e pode ser sobrescrito", async () => {
@@ -40,6 +40,7 @@ test("'apagar meus dados': pergunta, apaga sessão e anonimiza os pedidos do con
   await conversa(de, [T("oi"), L("prod:gas13")]);                 // pedido em andamento
   const [p1, p2] = await pedidosDe(de);
   assert.ok(p1 && p2);
+  for (const p of [p1, p2]) await store.salvarPedido({ ...p, status: "entregue" }); // concluídos (em aberto: BUG-06, teste próprio)
 
   let r = await post(de, T("Quero apagar meus dados"));
   assert.match(texto(r.cliente[0]), /Quer mesmo apagar seus dados\?/);
@@ -54,7 +55,7 @@ test("'apagar meus dados': pergunta, apaga sessão e anonimiza os pedidos do con
     assert.equal(p.telefone, ""); assert.equal(p.nomeCliente, ""); assert.equal(p.endereco, ""); assert.equal(p.referencia, "");
     assert.equal(p.mapa, ""); assert.equal(p.local, null); assert.equal(p.troco, "");
     assert.ok(p.anonimizadoEm);
-    assert.deepEqual(p.itens, [{ id: "gas13", qtd: 2 }]); assert.equal(p.total, 220); assert.equal(p.status, "novo");
+    assert.deepEqual(p.itens, [{ id: "gas13", qtd: 2, nome: "Gás P13 (13 kg)", preco: 110 }]); assert.equal(p.total, 220); assert.equal(p.status, "entregue");
   }
   assert.equal((await pedidosDe(outro))[0].nomeCliente, "Maria Teste", "pedido de outro contato intacto");
   assert.ok(!diag.chaves().some(k => k.includes(de)), "nenhuma chave com o telefone sobra");

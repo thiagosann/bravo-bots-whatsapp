@@ -63,8 +63,8 @@ test("pedido completo: 2 produtos, endereço curto recusado, dinheiro com troco,
   assert.equal(r.distrib.length, 1); assert.match(texto(r.distrib[0]), /NOVO PEDIDO/);
   const [p, ...resto] = await pedidosDe(de);
   assert.equal(resto.length, 0);
-  assert.deepEqual(p.itens, [{ id: "gas13", qtd: 2 }, { id: "agua20", qtd: 3 }]);
-  assert.equal(p.total, 262); assert.equal(p.pagamento, "dinheiro"); assert.equal(p.troco, "300");
+  assert.deepEqual(p.itens, [{ id: "gas13", qtd: 2, nome: "Gás P13 (13 kg)", preco: 110 }, { id: "agua20", qtd: 3, nome: "Água 20 L (galão)", preco: 14 }]);
+  assert.equal(p.total, 262); assert.equal(p.pagamento, "dinheiro"); assert.equal(p.troco, 300);
   assert.equal(p.endereco, "Rua das Flores, 123, Centro"); assert.equal(p.referencia, "casa azul"); assert.equal(p.nomeCliente, "Maria Teste");
   assert.equal((await store.getSessao(de)).etapa, "fim");
 });
@@ -92,7 +92,7 @@ test("atendente: avisa a distribuidora, fica em silêncio (inclusive com áudio)
   const de = novoCliente();
   await post(de, T("oi"));
   let r = await post(de, L("atend"));
-  assert.match(texto(r.cliente[0]), /chamei uma pessoa/);
+  assert.match(texto(r.cliente[0]), /Avisei a nossa equipe/);
   assert.equal(r.distrib.length, 1); assert.match(texto(r.distrib[0]), /pediu atendente/);
   assert.equal((await post(de, T("alô?"))).todos.length, 0);
   assert.equal((await post(de, AUDIO)).todos.length, 0);

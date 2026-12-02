@@ -6,5 +6,17 @@
     { "source": "/painel/:slug/conversas", "destination": "/api/conversas?c=:slug" },
     { "source": "/painel/:slug/conversas/:acao", "destination": "/api/conversas?c=:slug&a=:acao" }
   ],
-  "headers": [{ "source": "/(.*)", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] }]
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "same-origin" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()" },
+        { "key": "Content-Security-Policy", "value": "frame-ancestors 'none'; base-uri 'none'" }
+      ]
+    }
+  ]
 }

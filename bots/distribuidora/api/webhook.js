@@ -2,16 +2,18 @@
 // O cliente (tenant) é descoberto por value.metadata.phone_number_id e resolvido uma vez por `value`.
 // Logs: nunca registrar telefone, nome, endereço ou texto do cliente.
 import crypto from "node:crypto";
-import { clientePorPhoneId, contexto } from "../lib/clientes.js";
+import { clientePorPhoneId, contexto, limites } from "../lib/clientes.js";
 import { enviar, lerEntradas, textoRecebido, textoEnviado } from "../lib/wa.js";
 import { bancoOk, idConversa } from "../lib/store.js";
 import { passo, textoEquipe, confirmacaoCliente, brl } from "../lib/fluxo.js";
 import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
 import { log } from "../lib/log.js";
 
+// P3: comparação em tempo constante (hash dos dois lados: mesmo tamanho sempre)
+const igualSeguro = (a, b) => crypto.timingSafeEqual(crypto.createHash("sha256").update(String(a)).digest(), crypto.createHash("sha256").update(String(b)).digest());
 export function GET(request) {
   const u = new URL(request.url);
-  const ok = u.searchParams.get("hub.mode") === "subscribe" && process.env.VERIFY_TOKEN && u.searchParams.get("hub.verify_token") === process.env.VERIFY_TOKEN;
+  const ok = u.searchParams.get("hub.mode") === "subscribe" && !!process.env.VERIFY_TOKEN && igualSeguro(u.searchParams.get("hub.verify_token") ?? "", process.env.VERIFY_TOKEN);
   return ok ? new Response(u.searchParams.get("hub.challenge") || "", { status: 200 }) : new Response("forbidden", { status: 403 });
 }
 
@@ -46,10 +48,16 @@ async function enviarSemQuebrar(ctx, to, m, oque, { registrarMsg = true } = {}) 
 // Devolve true se todos da equipe receberam (texto ou modelo aceito pela Meta).
 async function avisarEquipe(ctx, texto, ped = null) {
   const equipe = ctx.equipe();
-  let ok = equipe.length > 0;
+  if (!equipe.length) { // BUG-03: variável da equipe vazia: erro visível (log sem dado pessoal + contadores do painel)
+    log("equipe_vazia", { cliente: ctx.slug, pedido: ped?.n ?? null }, "erro");
+    await ctx.st.somar("aviso_falhou"); await ctx.st.somar("equipe_vazia");
+    return false;
+  }
+  let ok = true;
   for (const to of equipe) {
     try {
-      const id = await enviar(ctx, to, { tipo: "texto", texto, preview: true });
+      // N-8: sem prévia de link (o texto traz endereço/referência escritos pelo cliente)
+      const id = await enviar(ctx, to, { tipo: "texto", texto, preview: false });
       await ctx.st.marcarEnvio(id, { tipo: "aviso", n: ped?.n ?? null });
       continue;
     } catch (err) { log("aviso_equipe_texto_falhou", { cliente: ctx.slug, codigo: err.code ?? null }, "aviso"); }
@@ -105,7 +113,7 @@ async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
   if (!e.de) { log("mensagem_sem_telefone", { cliente: ctx.slug }, "aviso"); return "sem remetente"; } // só BSUID
   if (!reprocessar && !(await ctx.st.iniciarMensagem(e.id))) return "repetida"; // já feita, em andamento (60 s) ou na fila de falhas
   try {
-    const r = await tratarMensagem(ctx, e);
+    const r = await tratarMensagem(ctx, e, { reprocessar });
     await ctx.st.concluirMensagem(e.id);
     return r;
   } catch (err) {
@@ -114,9 +122,22 @@ async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
   }
 }
 
-async function tratarMensagem(ctx, e) {
+const T = (cfg, chave, vars = {}) => preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { loja: cfg.nome, ...vars });
+const NOME_STATUS = { novo: "recebido, aguardando saída para entrega", saiu: "saiu para entrega", entregue: "entregue", cancelado: "cancelado" };
+
+async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   const { st, cfg } = ctx;
   if (ctx.equipe().includes(e.de)) return "da equipe";       // o bot não atende a própria equipe
+  const lim = limites(cfg);
+  if (!reprocessar) { // N-3: acima do limite, ignora (sem registrar) e avisa 1 vez por janela
+    const uso = await st.contarMensagem(e.de);
+    const passou = uso.dia > lim.msgsPorDia ? "dia" : uso.minuto > lim.msgsPorMinuto ? "minuto" : "";
+    if (passou) {
+      log("limite_contato", { cliente: ctx.slug, tipo: passou }, "aviso");
+      if (await st.avisarLimite(e.de, passou === "dia" ? 86400 : 60)) await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: T(cfg, "limiteMensagens") }, "limite", { registrarMsg: false });
+      return "limite";
+    }
+  }
   await registrar(ctx, () => st.registrarEntrada(e.de, { nome: e.nome, texto: e.registro || e.texto, wamid: e.id }));
   const s = await st.getSessao(e.de);
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
@@ -124,10 +145,17 @@ async function tratarMensagem(ctx, e) {
   const r = passo(s, e, cfg);
 
   if (r.apagarDados) { // LGPD: apaga sessão, marcas, histórico e falhas do contato; anonimiza os pedidos
-    const n = await st.apagarTitular(e.de);
-    log("titular_apagou_dados", { cliente: ctx.slug, pedidos: n });
-    await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: preencher(cfg.textos?.apagarFeito ?? TEXTOS_PADRAO.apagarFeito, { n, loja: cfg.nome }) }, "apagar", { registrarMsg: false });
+    const { n, pendentes } = await st.apagarTitular(e.de);
+    log("titular_apagou_dados", { cliente: ctx.slug, pedidos: n, pendentes: pendentes.length });
+    const pend = pendentes.length ? "\n\n" + T(cfg, "apagarPendente", { pedidos: pendentes.map(x => "#" + x).join(", ") }) : "";
+    await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: T(cfg, "apagarFeito", { n }) + pend }, "apagar", { registrarMsg: false });
     return "apagado";
+  }
+  if (r.fechado) await st.delSessao(e.de); // BUG-17: fechado sem pedido agendado: a sessão antiga não continua
+  if (r.consultarStatus) { // "cadê meu pedido": situação do último pedido do contato
+    const p = await st.ultimoPedido(e.de);
+    const info = p ? T(cfg, "statusPedido", { n: p.n, status: NOME_STATUS[p.status] || p.status }) + (p.agendado && p.status === "novo" ? ` Entrega a partir das ${p.agendado}.` : "") : T(cfg, "semPedido");
+    r.respostas = [{ tipo: "texto", texto: info }, ...r.respostas];
   }
 
   if (r.pedido) {
@@ -135,8 +163,15 @@ async function tratarMensagem(ctx, e) {
     if (!(await st.travar("conf:" + e.de, TRAVA_SEG))) { log("confirmacao_simultanea", { cliente: ctx.slug }, "aviso"); return "duplicado"; }
     try {
       if (!(await st.reservarPedido(r.chave))) { log("confirmacao_repetida", { cliente: ctx.slug }, "aviso"); if (r.sessao) await st.setSessao(e.de, r.sessao); return "duplicado"; }
+      if ((await st.pedidosHoje(e.de)) >= lim.pedidosPorDia) { // N-3: pedidos por contato por dia
+        log("limite_pedidos", { cliente: ctx.slug }, "aviso");
+        await st.setSessao(e.de, r.sessao);
+        await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: T(cfg, "limitePedidos", { n: lim.pedidosPorDia }) }, "limite");
+        return "limite";
+      }
       let ped;
-      try { ped = await st.novoPedido(r.pedido); } catch (err) { await st.liberarPedido(r.chave); throw err; } // nada gravado: pode tentar de novo
+      try { ped = await st.novoPedido(r.pedido, r.pedido.diaEntrega || undefined); } catch (err) { await st.liberarPedido(r.chave); throw err; } // nada gravado: pode tentar de novo
+      await st.somarPedidoContato(e.de).catch(() => {});
       await st.setSessao(e.de, r.sessao); // fecha a sessão ANTES de enviar: se o envio falhar, não dá para confirmar de novo
       const naoEntregue = [];
       const wConf = await enviarSemQuebrar(ctx, e.de, confirmacaoCliente(ped, cfg, ctx.pixChave()), "confirmacao");
@@ -154,7 +189,11 @@ async function tratarMensagem(ctx, e) {
     r.respostas = [{ tipo: "texto", texto: preencher(cfg.textos?.atendenteDeNovo ?? TEXTOS_PADRAO.atendenteDeNovo, { loja: cfg.nome }) }];
   } else if (r.avisarAtendente) {
     const painel = ctx.conversas ? `\nAtender pelo painel (mesmo número do robô): ${linkConversa(ctx, e.de)}` : "";
-    await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${e.nome || "Cliente"} · wa.me/${e.de}${painel}\nOu chame o cliente pelo link wa.me. O robô fica em silêncio com ele até ele mandar *menu* ou a equipe devolver ao robô.`);
+    const avisou = await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${String(e.nome || "Cliente").slice(0, 60)} · wa.me/${e.de}${painel}\nOu chame o cliente pelo link wa.me. O robô fica em silêncio com ele até ele mandar *menu* ou a equipe devolver ao robô.`);
+    if (!avisou) { // BUG-03: ninguém foi avisado: não prometer "avisei a equipe"
+      const de = T(cfg, "atendente"), para = T(cfg, "atendenteSemAviso");
+      r.respostas = r.respostas.map(m => (m.texto && m.texto.includes(de) ? { ...m, texto: m.texto.replace(de, para) } : m));
+    }
   }
   for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
   return "ok";

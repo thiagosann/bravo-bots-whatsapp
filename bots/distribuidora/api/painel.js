@@ -1,11 +1,11 @@
-// Painel dos pedidos do dia, um por cliente: /painel/<slug> (senha do cliente). /painel redireciona para o padrão.
+// Painel dos pedidos do dia, um por cliente: /painel/<slug> (senha do cliente). /painel sem cliente = 404 (N-10).
 // /painel/<slug>/falhas: mensagens que falharam ao processar (Reprocessar / Descartar).
 // Autenticação, CSRF e limite de tentativas daqui são usados também pelo dashboard de conversas (api/conversas.js).
 import crypto from "node:crypto";
 import { clientePorSlug, clientePadrao, contexto } from "../lib/clientes.js";
-import { linhasItens, brl, pagNome } from "../lib/fluxo.js";
-import { lerEntradas, textoRecebido } from "../lib/wa.js";
-import { bancoOk, idConversa } from "../lib/store.js";
+import { linhasPedido, brl, pagNome, textoTroco } from "../lib/fluxo.js";
+import { lerEntradas, textoRecebido, enviar } from "../lib/wa.js";
+import { bancoOk, idConversa, naVercel } from "../lib/store.js";
 import { enviarAoContato, processarValor, TENTATIVAS } from "./webhook.js";
 import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
 import { somaDias } from "../lib/tempo.js";
@@ -14,16 +14,38 @@ import { log } from "../lib/log.js";
 const ST = { novo: "Novo", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
+// BUG-10: só data de calendário real (2026-13-45 e 2026-02-30 = hoje)
+export const diaValido = (d) => { if (!DIA.test(d || "")) return false; const x = new Date(d + "T12:00:00Z"); return !isNaN(x) && x.toISOString().slice(0, 10) === d; };
+const dataBR = (d) => d.split("-").reverse().slice(0, 2).join("/");
+// N-6 / P3: cabeçalhos de segurança em toda resposta do painel e das conversas (o vercel.json repete os mesmos).
+export const CABECALHOS_SEG = {
+  "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
+};
+const CSP_PAINEL = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+export function comSeg(resp) {
+  for (const [k, v] of Object.entries(CABECALHOS_SEG)) resp.headers.set(k, v);
+  if (!resp.headers.has("Content-Security-Policy")) resp.headers.set("Content-Security-Policy", CSP_PAINEL);
+  if (!resp.headers.has("Cache-Control")) resp.headers.set("Cache-Control", "no-store");
+  return resp;
+}
+// N-14: erro inesperado (ex.: Redis fora) = página "tente de novo" e log só com o código (sem chave nem texto do Redis)
+export function erroPainel(err, onde) {
+  log("erro_painel", { onde, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "erro");
+  return new Response(`<!doctype html><meta charset="utf-8"><title>Erro temporário</title><p style="font:16px system-ui;padding:16px">⚠️ Não foi possível abrir agora (erro temporário). Tente de novo em instantes.</p>`,
+    { status: 500, headers: { "Content-Type": "text/html; charset=utf-8" } });
+}
 
 // Quais mudanças de status o painel aceita (as mesmas dos botões)
 const PROXIMOS = { novo: ["saiu", "cancelado"], saiu: ["entregue", "cancelado"], entregue: [], cancelado: [] };
 const hash = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
-// slug vem do caminho (/painel/<slug>) ou do parâmetro `c` (rewrite da Vercel); página: "" (pedidos) ou "falhas"
+// slug vem do caminho (/painel/<slug>) ou do parâmetro `c` (rewrite da Vercel); página: "" (pedidos) ou "falhas".
+// BUG-16: qualquer segmento conta como slug (maiúscula ou "_" = cliente inexistente, nunca o cliente padrão).
 function slugDe(request) {
   const u = new URL(request.url);
-  const m = u.pathname.match(/^\/painel\/([a-z0-9-]+)(\/falhas)?\/?$/);
-  return (m && m[1]) || u.searchParams.get("c") || "";
+  const m = u.pathname.match(/^\/painel\/([^/]+)/);
+  return (m && decodeURIComponent(m[1])) || u.searchParams.get("c") || "";
 }
 function paginaDe(request) {
   const u = new URL(request.url);
@@ -70,8 +92,9 @@ const ipId = (request, slug) => {
   return crypto.createHash("sha256").update(slug + "|" + ip).digest("hex").slice(0, 24); // não guarda o IP
 };
 // Cache curto, por instância, de "este IP entrou com a senha certa e não tem erros": evita 1 GET no Redis a cada
-// atualização automática do dashboard. Qualquer senha errada do IP apaga o cache (o bloqueio continua valendo).
-const okRecente = new Map(), OK_CACHE_MS = 120e3;
+// atualização automática do dashboard (custo: 1 comando por ciclo). Qualquer senha errada do IP apaga o cache (o bloqueio
+// continua valendo). 10 min = cobre o polling de 30 s da tela de conversas na mesma instância.
+const okRecente = new Map(), OK_CACHE_MS = 600e3;
 export async function entrar(request, ctx) {
   const id = ipId(request, ctx.slug);
   const certa = autorizado(request, ctx);
@@ -84,40 +107,58 @@ export async function entrar(request, ctx) {
     const n = await ctx.st.registrarFalhaSenha(id, BLOQUEIO_SEG);
     if (n >= LIMITE_TENTATIVAS) log("painel_bloqueado", { cliente: ctx.slug }, "aviso");
   }
-  return pedeSenha(ctx.cfg);
+  return pedeSenha(ctx.slug);
 }
-const pedeSenha = (cfg) => new Response("Senha necessária", { status: 401, headers: { "WWW-Authenticate": `Basic realm="Painel ${cfg.slug}"` } });
+// N-10: a mesma resposta para cliente existente, inexistente ou inativo (o realm repete o slug pedido, se for um slug válido)
+const pedeSenha = (slug) => new Response("Senha necessária", { status: 401, headers: { "WWW-Authenticate": `Basic realm="Painel${/^[a-z0-9-]{1,41}$/.test(slug || "") ? " " + slug : ""}"` } });
+export const MIN_SENHA = 20;
 const html = (corpo, status = 200) => new Response(corpo, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 
-// Resolve o cliente; sem slug = redireciona para o padrão; slug desconhecido = 404
+// Resolve o cliente. Sem slug = 404 pedindo o endereço completo (não revela nenhum cliente, N-10).
+// Slug desconhecido ou cliente inativo = 401 igual ao de um cliente existente sem senha (N-10/N-11).
 export function resolver(request, slug = slugDe(request)) {
-  if (!slug) {
-    const p = clientePadrao(); if (!p) return { resp: new Response("Nenhum cliente configurado", { status: 404 }) };
-    const dia = new URL(request.url).searchParams.get("dia");
-    return { resp: new Response(null, { status: 302, headers: { Location: `/painel/${p.slug}` + (DIA.test(dia || "") ? `?dia=${dia}` : "") } }) };
-  }
+  if (!slug) return { resp: new Response("Use o endereço completo do painel: /painel/<nome-do-cliente> (peça o endereço à Bravo).", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } }) };
   const cfg = clientePorSlug(slug);
-  if (!cfg) return { resp: new Response("Não encontrado", { status: 404 }) };
+  if (!cfg) return { resp: pedeSenha(slug) };
+  const ctx = contexto(cfg, new URL(request.url).origin);
   // N-1: sem banco não há limite de tentativas; sem senha = 401 (pede a senha), com senha = aviso "banco não configurado"
-  if (!bancoOk()) return { resp: request.headers.get("authorization") ? semBanco() : pedeSenha(cfg) };
-  return { ctx: contexto(cfg, new URL(request.url).origin) };
+  if (!bancoOk()) return { resp: request.headers.get("authorization") ? semBanco() : pedeSenha(slug) };
+  // N-9: em produção, senha com menos de 20 caracteres desliga o painel (quem tentar entrar vê o motivo)
+  if (naVercel() && ctx.senha().length < MIN_SENHA) {
+    if (!request.headers.get("authorization")) return { resp: pedeSenha(slug) };
+    log("senha_fraca", { cliente: cfg.slug }, "erro");
+    return { resp: new Response(`<!doctype html><meta charset="utf-8"><title>Senha fraca</title><p style="font:16px system-ui;padding:16px">⚠️ <b>Senha do painel fraca</b> (menos de ${MIN_SENHA} caracteres). O painel fica desligado até a senha ser trocada na Vercel (variável da senha do painel deste cliente) e o projeto ser publicado de novo.</p>`,
+      { status: 503, headers: { "Content-Type": "text/html; charset=utf-8" } }) };
+  }
+  return { ctx };
 }
 
 export async function GET(request) {
+  try { return comSeg(await getPainel(request)); } catch (err) { return comSeg(erroPainel(err, "painel_get")); }
+}
+export async function POST(request) {
+  try { return comSeg(await postPainel(request)); } catch (err) { return comSeg(erroPainel(err, "painel_post")); }
+}
+async function getPainel(request) {
   const { resp, ctx } = resolver(request); if (resp) return resp;
   const { cfg, st, slug } = ctx;
   const negado = await entrar(request, ctx); if (negado) return negado;
   if (paginaDe(request) === "falhas") return paginaFalhas(request, ctx);
-  const u = new URL(request.url); const dia = DIA.test(u.searchParams.get("dia") || "") ? u.searchParams.get("dia") : st.hoje();
-  const [lista, avisosFalhos, nFalhas] = await Promise.all([st.pedidosDoDia(dia), st.contador("aviso_falhou", dia), st.contarFalhas()]);
-  const conta = (k) => lista.filter(p => p.status === k).length;
-  const totalDia = lista.filter(p => p.status !== "cancelado").reduce((t, p) => t + Number(p.total || 0), 0);
+  const u = new URL(request.url); const dia = diaValido(u.searchParams.get("dia")) ? u.searchParams.get("dia") : st.hoje();
+  const [lista, cont, nFalhas] = await Promise.all([st.pedidosDoDia(dia), st.contadores(["aviso_falhou", "equipe_vazia"], dia), st.contarFalhas()]);
+  const avisosFalhos = cont.aviso_falhou;
+  // BUG-04: pedido agendado aparece no dia da entrega e no dia em que foi feito; só conta no total do dia da entrega
+  const doDia = lista.filter(p => !p.dia || p.dia === dia);
+  const conta = (k) => doDia.filter(p => p.status === k).length;
+  const totalDia = doDia.filter(p => p.status !== "cancelado").reduce((t, p) => t + Number(p.total || 0), 0);
+  const outrosDias = lista.length - doDia.length;
+  const semEquipe = !ctx.equipe().length;
   const hoje = st.hoje(), ant = somaDias(dia, -1), prox = somaDias(dia, 1);
   const nav = `<nav class="abas"><b>Pedidos</b>${ctx.conversas ? `<a href="/painel/${slug}/conversas">Conversas</a>` : ""}</nav><nav><a href="/painel/${slug}?dia=${ant}">← dia anterior</a><a href="/painel/${slug}">hoje</a>${dia < hoje ? `<a href="/painel/${slug}?dia=${prox}">próximo dia →</a>` : ""}</nav>`;
   const csrf = tokenCsrf(slug);
   const card = (p) => `<article class="p ${esc(p.status)}">
-    <header><b>#${p.n}</b><span class="st">${ST[p.status] || esc(p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
-    <pre>${esc(linhasItens(p, cfg))}</pre><div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(p.troco)}` : ""}</div>
+    <header><b>#${p.n}</b><span class="st">${ST[p.status] || esc(p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.dia && p.dia !== dia ? `<span class="st ag">📅 agendado para ${esc(dataBR(p.dia))}</span>` : p.diaPedido && p.diaPedido !== dia ? `<span class="st ag">📅 feito em ${esc(dataBR(p.diaPedido))}</span>` : ""}${p.apagarAposConcluir ? `<span class="st nao">🗑️ cliente pediu para apagar os dados: some ao concluir</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
+    <pre>${esc(linhasPedido(p, cfg))}</pre><div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(textoTroco(p.troco))}` : ""}</div>
     ${p.anonimizadoEm ? `<div class="anon">Dados pessoais apagados a pedido do cliente (LGPD)</div>` : `<div>👤 ${esc(p.nomeCliente)} · <a href="https://wa.me/${esc(p.telefone)}" target="_blank" rel="noopener">WhatsApp</a>${ctx.conversas && p.telefone ? ` · <a href="/painel/${slug}/conversas?id=${idConversa(p.telefone)}">Ver conversa</a>` : ""}</div>
     <div>📍 ${esc(p.endereco || "(localização)")}${p.referencia ? ` · Ref.: ${esc(p.referencia)}` : ""}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener">mapa</a>` : ""}</div>`}
     <form method="post" action="/painel/${slug}"><input type="hidden" name="n" value="${p.n}"><input type="hidden" name="dia" value="${dia}"><input type="hidden" name="csrf" value="${csrf}">
@@ -131,14 +172,15 @@ main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0 0 4px
 .p{background:#fff;border:1px solid #ddd;border-left:5px solid #e0a200;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px}.p.saiu{border-left-color:#2f6fb5}.p.entregue{border-left-color:#2e7d4f;opacity:.75}.p.cancelado{border-left-color:#999;opacity:.5}
 .p header{display:flex;gap:8px;align-items:center}.st{font-size:12px;padding:2px 8px;border-radius:99px;background:#0001}time{margin-left:auto;color:#888;font-size:13px}pre{margin:0;font:inherit;white-space:pre-wrap}.tot{font-weight:600}
 form{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;background:#151515;color:#fff;cursor:pointer}button.sec{background:#0002;color:inherit}a{color:#2f6fb5}nav{margin:6px 0 10px}nav a{margin-right:14px}.totdia{color:inherit}.ag{background:#fff3cd;color:#7a5600}.anon{color:#888;font-style:italic}.alerta{background:#fde8e8;color:#8a1c1c;border-radius:8px;padding:8px 12px;margin-bottom:12px}.nao{background:#fde8e8;color:#8a1c1c}.abas{display:flex;gap:16px;font-size:16px;margin-bottom:6px}</style></head>
-<body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1>${nav}<div class="resumo"><b class="totdia">Total do dia: ${brl(totalDia)}</b> (sem cancelados) · ${lista.length} pedido(s) · novos ${conta("novo")} · saíram ${conta("saiu")} · entregues ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
+<body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1>${nav}<div class="resumo"><b class="totdia">Total do dia: ${brl(totalDia)}</b> (sem cancelados) · ${doDia.length} pedido(s)${outrosDias ? ` + ${outrosDias} agendado(s) para outro dia` : ""} · novos ${conta("novo")} · saíram ${conta("saiu")} · entregues ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
 ${nFalhas ? `<div class="alerta">⚠️ <b>${nFalhas} mensage${nFalhas > 1 ? "ns" : "m"} com erro</b> (o robô não conseguiu processar). <a href="/painel/${slug}/falhas">Ver e reprocessar</a></div>` : ""}
+${semEquipe || cont.equipe_vazia ? `<div class="alerta">⚠️ <b>Nenhum número da equipe configurado</b> na Vercel: avisos de pedido e de "pediu atendente" não estão sendo enviados${cont.equipe_vazia ? ` (${cont.equipe_vazia} neste dia)` : ""}. Acompanhe por este painel e peça à Bravo para preencher.</div>` : ""}
 ${avisosFalhos ? `<div class="alerta">⚠️ Avisos à equipe que falharam neste dia: <b>${avisosFalhos}</b>. Confira os pedidos por aqui.</div>` : `<div class="resumo">Avisos à equipe que falharam neste dia: 0</div>`}
 <div class="g">${lista.map(card).join("") || "<p>Nenhum pedido neste dia.</p>"}</div></main></body></html>`);
 }
 
-export async function POST(request) {
-  const { resp, ctx } = resolver(request); if (resp) return resp.status === 302 ? new Response("Use /painel/<cliente>", { status: 404 }) : resp;
+async function postPainel(request) {
+  const { resp, ctx } = resolver(request); if (resp) return resp;
   const { cfg, st, slug } = ctx;
   const negado = await entrar(request, ctx); if (negado) return negado;
   const f = new URLSearchParams(await request.text());
@@ -154,10 +196,14 @@ export async function POST(request) {
   const chave = { saiu: "statusSaiu", entregue: "statusEntregue" }[novo];
   if (chave && p.telefone) {
     const texto = preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { n: p.n, loja: cfg.nome });
-    try { await enviarAoContato(ctx, p.telefone, { tipo: "texto", texto }, { garantirMeta: true }); }
-    catch (err) { log("aviso_status_cliente_falhou", { cliente: slug, pedido: p.n, codigo: err.code ?? null }, "aviso"); }
+    try { // quem pediu para apagar os dados não volta a ter histórico de conversa
+      if (p.apagarAposConcluir) await enviar(ctx, p.telefone, { tipo: "texto", texto });
+      else await enviarAoContato(ctx, p.telefone, { tipo: "texto", texto }, { garantirMeta: true });
+    } catch (err) { log("aviso_status_cliente_falhou", { cliente: slug, pedido: p.n, codigo: err.code ?? null }, "aviso"); }
   }
-  const dia = DIA.test(f.get("dia") || "") ? f.get("dia") : "";
+  // BUG-06: o cliente pediu para apagar os dados com este pedido em aberto: concluído, anonimiza agora
+  if (p.apagarAposConcluir && (novo === "entregue" || novo === "cancelado")) { await st.anonimizarPedido(p); log("pedido_anonimizado_apos_concluir", { cliente: slug, pedido: p.n }); }
+  const dia = diaValido(f.get("dia")) ? f.get("dia") : "";
   return new Response(null, { status: 303, headers: { Location: `/painel/${slug}` + (dia ? `?dia=${dia}` : "") } });
 }
 

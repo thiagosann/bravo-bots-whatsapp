@@ -54,7 +54,7 @@ test("troco: 'sem troco' = sem troco; 'sim' pergunta o valor; texto sem número 
   r = await post(de, T("50"));
   assert.match(texto(r.cliente[0]), /O total é \*R\$ 220,00\*/); assert.equal(await etapa(de), "troco");
   await post(de, T("R$ 300"));
-  const s = await store.getSessao(de); assert.equal(s.etapa, "nome"); assert.equal(s.troco, "R$ 300");
+  const s = await store.getSessao(de); assert.equal(s.etapa, "nome"); assert.equal(s.troco, 300, "troco gravado como número (BUG-14)");
 });
 
 test("'ok'/'sim' no nome usam o nome do perfil (nunca viram nome); sem perfil, pergunta de novo", async () => {
@@ -80,7 +80,8 @@ test("'voltar' volta uma etapa e nunca é gravado como valor", async () => {
     assert.equal(s.etapa, para, `${de_} -> ${para}`);
     assert.ok(r.cliente.length === 1 && texto(r.cliente[0]).length > 0);
     for (const k of ["endereco", "referencia", "troco", "nomeCliente"]) assert.notEqual(s[k], "voltar");
-    assert.deepEqual(s.itens, antes.itens);
+    // BUG-20: voltar do "mais algum" tira o último item (a quantidade dele é perguntada de novo)
+    assert.deepEqual(s.itens, de_ === "mais" ? antes.itens.slice(0, -1) : antes.itens);
   }
   // depois de voltar, segue normalmente
   const de = novoCliente(); await irAte(de, "referencia");
@@ -97,7 +98,7 @@ test("Corrigir no resumo pergunta o que corrigir e mantém o resto do pedido", a
   r = await conversa(de, [L("cor:endereco"), T("Av. Brasil, 99, Aldeota"), T("não")]);
   let s = await store.getSessao(de);
   assert.equal(s.etapa, "confirmar"); assert.equal(s.endereco, "Av. Brasil, 99, Aldeota"); assert.equal(s.referencia, "");
-  assert.deepEqual(s.itens, [{ id: "gas13", qtd: 2 }]); assert.equal(s.pagamento, "dinheiro"); assert.equal(s.troco, "300"); assert.equal(s.nomeCliente, "Maria Teste");
+  assert.deepEqual(s.itens, [{ id: "gas13", qtd: 2 }]); assert.equal(s.pagamento, "dinheiro"); assert.equal(s.troco, 300); assert.equal(s.nomeCliente, "Maria Teste");
   assert.match(texto(r.cliente[0]), /Confira o pedido[\s\S]*Av\. Brasil, 99/);
   // pagamento
   await conversa(de, [BT("corrigir"), L("cor:pagamento"), BT("pag:pix")]);
@@ -113,7 +114,7 @@ test("Corrigir no resumo pergunta o que corrigir e mantém o resto do pedido", a
   await conversa(de, [BT("corrigir"), T("voltar")]); assert.equal(await etapa(de), "confirmar");
   r = await post(de, BT("ok"));
   const [p] = await pedidosDe(de);
-  assert.deepEqual(p.itens, [{ id: "agua10", qtd: 1 }]); assert.equal(p.total, 9); assert.equal(p.endereco, "Av. Brasil, 99, Aldeota");
+  assert.deepEqual(p.itens, [{ id: "agua10", qtd: 1, nome: "Água 10 L", preco: 9 }]); assert.equal(p.total, 9); assert.equal(p.endereco, "Av. Brasil, 99, Aldeota");
   assert.equal(p.pagamento, "pix"); assert.equal(p.nomeCliente, "Carlos");
 });
 

@@ -6,7 +6,7 @@
 //   POST /painel/<slug>/conversas/acao            csrf, id, acao = assumir | responder (texto) | devolver
 // Tudo o que vem do cliente final é desenhado com textContent no navegador (nunca innerHTML).
 import crypto from "node:crypto";
-import { resolver, entrar, csrfOk, tokenCsrf, esc, usuarioPainel } from "./painel.js";
+import { resolver, entrar, csrfOk, tokenCsrf, esc, usuarioPainel, comSeg, erroPainel } from "./painel.js";
 import { enviarAoContato } from "./webhook.js";
 import { ID_CONVERSA } from "../lib/store.js";
 import { novaSessao, menuProdutos } from "../lib/fluxo.js";
@@ -43,7 +43,7 @@ const resumo = (s) => ({
 async function preparar(request) {
   const { slug, acao } = rota(request);
   const { resp, ctx } = resolver(request, slug);
-  if (resp) return { resp: resp.status === 302 ? new Response("Não encontrado", { status: 404 }) : resp };
+  if (resp) return { resp };
   if (!ctx.conversas) return { resp: new Response("Dashboard de conversas desligado para este cliente", { status: 404 }) };
   if (acao && !ACOES.has(acao)) return { resp: new Response("Não encontrado", { status: 404 }) };
   const negado = await entrar(request, ctx); if (negado) return { resp: negado };
@@ -51,6 +51,12 @@ async function preparar(request) {
 }
 
 export async function GET(request) {
+  try { return comSeg(await getConversas(request)); } catch (err) { return comSeg(erroPainel(err, "conversas_get")); }
+}
+export async function POST(request) {
+  try { return comSeg(await postConversas(request)); } catch (err) { return comSeg(erroPainel(err, "conversas_post")); }
+}
+async function getConversas(request) {
   const { resp, ctx, acao } = await preparar(request); if (resp) return resp;
   const { st } = ctx;
   const u = new URL(request.url);
@@ -81,7 +87,7 @@ export async function GET(request) {
   return new Response("Use POST", { status: 405 });
 }
 
-export async function POST(request) {
+async function postConversas(request) {
   const { resp, ctx, acao } = await preparar(request); if (resp) return resp;
   if (acao !== "acao") return new Response("Não encontrado", { status: 404 });
   const { st, cfg, slug } = ctx;
@@ -168,7 +174,10 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
 <script nonce="${nonce}">
 (() => {
   const B = document.body.dataset.base, FUSO = document.body.dataset.fuso, CSRF = document.querySelector('meta[name="csrf"]').content;
-  const POLL_MS = 10000; // 1 comando no Redis por vez (só a versão); lista e conversa só recarregam quando algo mudou
+  // Custo no Upstash (docs/clientes.md §5): a cada 30 s só a versão (1 comando); lista e conversa só recarregam quando
+  // algo mudou. Aba escondida = nada. 10 min sem mexer na tela = pausa até a próxima interação.
+  const POLL_MS = 30000, INATIVO_MS = 600000;
+  let ultimoUso = Date.now(), pausado = false;
   let versao = null, aberta = new URLSearchParams(location.search).get("id"), itens = [], verTel = false, atual = null;
   const $ = (id) => document.getElementById(id);
   // cria elementos só com textContent: texto do cliente nunca vira HTML
@@ -258,6 +267,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
   }
   async function tick(forcar) {
     if (document.hidden && !forcar) return; // aba escondida: não gasta comandos
+    if (!forcar && Date.now() - ultimoUso > INATIVO_MS) { if (!pausado) { pausado = true; erro("Atualização pausada (10 min sem uso). Toque na tela para retomar."); } return; }
     try {
       const d = await j(B + "/estado");
       if (forcar || d.v !== versao) {
@@ -269,14 +279,16 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
     } catch (e) { erro(e.message); }
   }
   $("f").addEventListener("change", desenharLista);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); });
+  const usou = () => { ultimoUso = Date.now(); if (pausado) { pausado = false; erro(""); tick(true); } };
+  for (const ev of ["pointerdown", "keydown", "scroll", "touchstart", "focus"]) window.addEventListener(ev, usou, { passive: true, capture: true });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { const p = pausado; usou(); if (!p) tick(); } });
   if (aberta) document.body.classList.add("aberta");
   tick(true);
   setInterval(tick, POLL_MS);
 })();
 </script></body></html>`;
   return new Response(corpo, { status: 200, headers: {
-    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", "X-Content-Type-Options": "nosniff",
+    "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
     "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`,
   } });
 }

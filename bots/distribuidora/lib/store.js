@@ -15,8 +15,11 @@ export const diag = { aoComando: null, chaves: () => [...mem.keys()], mem }; // 
 
 function semBanco() { const e = new Error("banco não configurado"); e.code = "redis_ausente"; return e; }
 async function rest(caminho, corpo) {
-  const r = await fetch(redisUrl() + caminho, { method: "POST", headers: { Authorization: `Bearer ${redisToken()}`, "Content-Type": "application/json" },
-    body: JSON.stringify(corpo), signal: AbortSignal.timeout(8000) });
+  let r;
+  try {
+    r = await fetch(redisUrl() + caminho, { method: "POST", headers: { Authorization: `Bearer ${redisToken()}`, "Content-Type": "application/json" },
+      body: JSON.stringify(corpo), signal: AbortSignal.timeout(5000) }); // N-14: 5 s
+  } catch (err) { const e = new Error("redis: sem resposta"); e.code = err?.name === "TimeoutError" ? "redis_timeout" : "redis_rede"; throw e; } // sem chave nem texto
   const j = await r.json().catch(() => null);
   if (!r.ok && !Array.isArray(j)) { const e = new Error("redis: http " + r.status); e.code = "redis_http"; throw e; } // sem repetir o texto do Redis
   return j;
@@ -67,10 +70,13 @@ function memCmd([c, k, ...a]) {
 // Id da conversa: hash curto do telefone (as chaves e os endereços do painel de conversas não levam o número).
 export const idConversa = (wa) => crypto.createHash("sha256").update("conversa|" + String(wa)).digest("hex").slice(0, 20);
 export const ID_CONVERSA = /^[0-9a-f]{20}$/;
+// Id dos limites por contato (N-3): outro hash do telefone, para não reaparecer como chave da conversa
+const idLimite = (wa) => crypto.createHash("sha256").update("limite|" + String(wa)).digest("hex").slice(0, 20);
 export const MAX_MSGS_CONVERSA = 300;
 export const MAX_FALHAS = 200;
 const RANK = { enviada: 1, entregue: 2, lida: 3, falhou: 4 };
 const agoraMs = () => relogio.agora().getTime();
+const minutoAtual = () => Math.floor(agoraMs() / 60000);
 const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,40}$/;
 const ANONIMO = { nomeCliente: "", telefone: "", endereco: "", referencia: "", local: null, mapa: "", troco: "" };
 
@@ -206,12 +212,18 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     async novoContato(wa) { return (await cmd("SET", k(`c:${wa}:v`), "1", "NX", "EX", String(RET))) === "OK"; },
     // true se a equipe já foi avisada de "atendente" deste contato nos últimos `seg` segundos
     async atendenteRecente(wa, seg = 600) { return (await cmd("SET", k(`at:${wa}`), "1", "NX", "EX", String(seg))) !== "OK"; },
+    // BUG-04: `dia` = dia da entrega (agendado: o da abertura). O pedido aparece no painel desse dia e também no do
+    // dia em que foi feito (`diaPedido`), lá marcado como agendado.
     async novoPedido(p, dia = st.hoje()) {
+      const { diaEntrega, ...dados } = p;
+      const diaPedido = st.hoje();
       const n = await cmd("INCR", k("pedido:seq"));
-      const ped = { ...p, n, dia, status: "novo", criadoEm: new Date().toISOString() };
+      const ped = { ...dados, n, dia, diaPedido, status: "novo", criadoEm: new Date().toISOString() };
       await cmd("SET", k(`p:${n}`), JSON.stringify(ped), "EX", String(RET));
-      await cmd("LPUSH", k(`d:${dia}`), String(n));
-      await cmd("EXPIRE", k(`d:${dia}`), String(RET));
+      for (const d of dia === diaPedido ? [dia] : [dia, diaPedido]) {
+        await cmd("LPUSH", k(`d:${d}`), String(n));
+        await cmd("EXPIRE", k(`d:${d}`), String(RET));
+      }
       if (p.telefone) { // índice por contato: apagar a pedido do titular sem varrer o banco
         await cmd("LPUSH", k(`c:${p.telefone}:p`), String(n));
         await cmd("EXPIRE", k(`c:${p.telefone}:p`), String(RET));
@@ -226,23 +238,44 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
       const vs = (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || []; // 1 LRANGE + 1 MGET por recarga
       return vs.filter(Boolean).map(v => JSON.parse(v));
     },
-    // LGPD: apaga sessão e marcas do contato e anonimiza os pedidos dele. Devolve quantos pedidos.
+    async ultimoPedido(wa) { const [n] = (await cmd("LRANGE", k(`c:${wa}:p`), "0", "0")) || []; const p = n ? await st.getPedido(n) : null; return p && p.telefone === wa ? p : null; },
+    async anonimizarPedido(p) { const a = { ...p, ...ANONIMO, apagarAposConcluir: false, anonimizadoEm: new Date().toISOString() }; await st.salvarPedido(a); return a; },
+    // LGPD: apaga sessão e marcas do contato e anonimiza os pedidos dele. Devolve {n, pendentes}.
+    // BUG-06: pedido em aberto (novo/saiu) não é anonimizado agora: fica marcado `apagarAposConcluir` e o painel
+    // anonimiza quando ele for entregue ou cancelado (a equipe ainda precisa do endereço e do telefone para entregar).
     async apagarTitular(wa) {
       const ns = [...new Set((await cmd("LRANGE", k(`c:${wa}:p`), "0", "-1")) || [])];
-      let n = 0;
+      let n = 0; const pendentes = [];
       for (const num of ns) {
         const p = await st.getPedido(num);
         if (!p || p.telefone !== wa) continue;
-        await st.salvarPedido({ ...p, ...ANONIMO, anonimizadoEm: new Date().toISOString() }); n++;
+        if (p.status === "novo" || p.status === "saiu") { await st.salvarPedido({ ...p, apagarAposConcluir: true }); pendentes.push(p.n); continue; }
+        await st.anonimizarPedido(p); n++;
       }
       await cmd("DEL", k(`s:${wa}`), k(`sx:${wa}`), k(`c:${wa}:v`), k(`c:${wa}:p`), k(`at:${wa}`));
       await st.apagarConversa(wa); // histórico, índice, não lidas e status
       for (const f of await st.falhas()) if (f.wa === wa) await cmd("LREM", k("falhas"), "1", f._raw); // fila de falhas do contato
-      return n;
+      return { n, pendentes };
     },
+    // N-3: limites por contato (janelas fixas: minuto e dia). 2 comandos por mensagem (+2 na 1ª da janela).
+    // As chaves usam um hash do telefone e somem em até 2 dias; "apagar meus dados" não zera o limite.
+    async contarMensagem(wa) {
+      const h = idLimite(wa), km = k(`lm:${h}:${minutoAtual()}`), kd = k(`ld:${h}:${st.hoje()}`);
+      const [m, d] = await pipe([["INCR", km], ["INCR", kd]]);
+      const exp = [];
+      if (m === 1) exp.push(["EXPIRE", km, "120"]);
+      if (d === 1) exp.push(["EXPIRE", kd, String(2 * 86400)]);
+      if (exp.length) await pipe(exp);
+      return { minuto: m, dia: d };
+    },
+    // true só na 1ª vez dentro do prazo: o aviso de limite vai 1 vez
+    async avisarLimite(wa, seg) { return (await cmd("SET", k(`lw:${idLimite(wa)}`), "1", "NX", "EX", String(seg))) === "OK"; },
+    async pedidosHoje(wa) { return Number((await cmd("GET", k(`lp:${idLimite(wa)}:${st.hoje()}`))) || 0); },
+    async somarPedidoContato(wa) { const kp = k(`lp:${idLimite(wa)}:${st.hoje()}`); const v = await cmd("INCR", kp); if (v === 1) await cmd("EXPIRE", kp, String(2 * 86400)); return v; },
     // contadores do dia (sem dado pessoal)
     async somar(nome, dia = st.hoje()) { const v = await cmd("INCR", k(`f:${dia}:${nome}`)); await cmd("EXPIRE", k(`f:${dia}:${nome}`), String(90 * 86400)); return v; },
     async contador(nome, dia = st.hoje()) { return Number((await cmd("GET", k(`f:${dia}:${nome}`))) || 0); },
+    async contadores(nomes, dia = st.hoje()) { const vs = (await cmd("MGET", ...nomes.map(x => k(`f:${dia}:${x}`)))) || []; return Object.fromEntries(nomes.map((x, i) => [x, Number(vs[i] || 0)])); },
     // mensagens enviadas que interessam ao webhook de status (ex.: aviso à equipe)
     async marcarEnvio(wamid, dados) { if (wamid) await cmd("SET", k(`w:${wamid}`), JSON.stringify(dados), "EX", String(7 * 86400)); },
     async lerEnvio(wamid) { const v = wamid ? await cmd("GET", k(`w:${wamid}`)) : null; return v ? JSON.parse(v) : null; },

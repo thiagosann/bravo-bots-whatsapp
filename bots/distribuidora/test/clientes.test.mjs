@@ -112,12 +112,13 @@ test("lote com várias mensagens: todas processadas, na ordem (OBS-19)", async (
   assert.match(resp[0], /Olá!/); assert.match(resp[1], /Quantos\?/); assert.match(resp[2], /Anotado/);
 });
 
-test("/painel redireciona para o cliente padrão; cliente desconhecido = 404", async () => {
+test("N-10: /painel sem cliente = 404 sem revelar nenhum cliente; cliente desconhecido = 401 (igual ao existente)", async () => {
   let r = await painel("/painel");
-  assert.equal(r.status, 302); assert.equal(r.headers.get("location"), "/painel/distribuidora-teste");
+  assert.equal(r.status, 404); assert.equal(r.headers.get("location"), null);
+  assert.doesNotMatch(await r.text(), /distribuidora-teste/);
   r = await painel("/painel?dia=2026-11-30");
-  assert.equal(r.headers.get("location"), "/painel/distribuidora-teste?dia=2026-11-30");
-  assert.equal((await painel("/painel/nao-existe", basic("s3nha"))).status, 404);
+  assert.equal(r.status, 404); assert.equal(r.headers.get("location"), null);
+  assert.equal((await painel("/painel/nao-existe", basic("s3nha"))).status, 401);
   assert.equal((await painel("/api/painel?c=loja-b")).status, 401, "slug pelo parâmetro do rewrite");
   assert.equal((await painel("/painel/loja-b")).status, 401);
 });
