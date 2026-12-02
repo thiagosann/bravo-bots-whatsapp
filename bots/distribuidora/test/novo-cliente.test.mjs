@@ -27,6 +27,8 @@ test("npm run novo-cliente cria clientes/<slug>/config.js válido e registra no 
     const c = lista[1];
     assert.deepEqual(validarCliente(c), []);
     assert.equal(c.nome, "Pizzaria Centro");
+    assert.equal(c.ativo, false, "OBS-27: cliente novo nasce desligado");
+    assert.match(r.stdout, /ativo: false/);
     assert.deepEqual(c.env, { phoneId: "WA_PHONE_ID__PIZZARIA_CENTRO", token: ["WA_TOKEN__PIZZARIA_CENTRO", "WHATSAPP_TOKEN"], equipe: "EQUIPE_WA__PIZZARIA_CENTRO", pix: "PIX_CHAVE__PIZZARIA_CENTRO", senhaPainel: "PAINEL_SENHA__PIZZARIA_CENTRO" });
     const txt = fs.readFileSync(path.join(tmp, "clientes", "pizzaria-centro", "config.js"), "utf8");
     assert.ok(!txt.includes("__SLUG__") && !txt.includes("SLUG_ENV") && !txt.includes("MODELO de cliente"));

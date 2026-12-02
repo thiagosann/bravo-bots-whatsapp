@@ -36,4 +36,6 @@ Próximos passos (docs/clientes.md):
   2. Peça ao Thiago para criar na Vercel (só ele cola os valores):
        WA_PHONE_ID__${ENV}   EQUIPE_WA__${ENV}   PAINEL_SENHA__${ENV}
        opcionais: PIX_CHAVE__${ENV}   WA_TOKEN__${ENV}
-  3. npm test (tem de passar) e publique.`);
+  3. npm test (tem de passar) e publique.
+  4. O cliente nasce com ativo: false (não atende nem abre o painel). Depois de conferir tudo e com o OK do Thiago,
+     mude para ativo: true e publique de novo.`);

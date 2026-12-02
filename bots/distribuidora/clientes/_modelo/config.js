@@ -9,8 +9,9 @@ export default {
   slug: "__SLUG__",
   // Nome mostrado ao cliente final ("Olá! Aqui é a ...") e no painel.
   nome: "__NOME__",
-  // false = o bot ignora as mensagens deste número (fica em silêncio, só log).
-  ativo: true,
+  // false = o bot ignora as mensagens deste número (fica em silêncio, só log) e o painel não abre.
+  // Nasce false (OBS-27): só mude para true depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago.
+  ativo: false,
   // Fuso do negócio (lista IANA): America/Fortaleza, America/Sao_Paulo, America/Manaus, America/Cuiaba...
   fuso: "America/Fortaleza",
 
@@ -74,6 +75,8 @@ export default {
   // Aparece no aviso de privacidade da 1ª mensagem: contato do responsável (ex.: "a gerência pelo 0800...")
   // e link da política de privacidade do cliente. Vazio = não mostra.
   privacidade: { contato: "", link: "" },
+  // N-3 (opcional): limites por contato. Acima disso o bot ignora (avisa 1 vez). Padrão abaixo.
+  // limites: { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 },
 
   // Textos que o cliente quer diferentes do padrão (lista completa em lib/textos.js). Ex.:
   // textos: { saudacao: "Oi! Aqui é a {loja}, entrega rápida." },
