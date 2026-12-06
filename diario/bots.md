@@ -62,3 +62,8 @@
   5. 2º ramo depois.
 - Em andamento: arquiteto (análise do documento + Node×n8n), dev-bots (instruções em MD usadas pelo motor, etapas genéricas, IA opcional, registro de bots e clientes). Depois: tela admin/CRM, QA/segurança, passo a passo final.
 - Já feito: docs/visao-bot-unico.md salvo com a origem.
+
+### 2026-12-06 18:07 — ENTREGA PARCIAL
+- Arquiteto: docs/analise-bot-unico.md (42 itens do documento da Muse: 18 feitos, 18 faltam, 6 conflitam) e decisoes.md "Node × n8n" (fica Node; n8n só se surgir integração externa que justifique, e nunca como o bot). Coexistência reconferida na fonte oficial (Embedded Signup v2/v3 descontinuado em 15/10/2026; exige Tech Provider): mantém o chip dedicado.
+- Dev: treinamento por bot em ramos/<id>/instrucoes.md (bot gas-agua; parser lib/instrucoes.js; etapas genéricas "pergunta" e "escolha"; ramo fictício de teste ponta a ponta; IA opcional desligada em lib/ia.js; lib/registro.js; npm run novo-bot / novo-cliente --bot; docs/instrucoes-bot.md). 158 testes ok (conferido por mim); deploy dpl_BeYriCyK58QAt3SQwAJW6zcmp2oQ; instrucoes.md não é servido (404).
+- Em andamento: painel admin/CRM (/admin com ADMIN_SENHA, bots, clientes, checklist de integração, gerador de cliente novo, /api/saude).
