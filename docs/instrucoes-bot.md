@@ -28,8 +28,10 @@ bots/distribuidora/
 ```
 
 - Na carga, `lib/bots.js` lê cada `ramos/<id>/instrucoes.md` (pastas começadas por `_` ficam fora) e passa no parser.
-  MD inválido: o bot fica fora (log `bot_invalido`, sem dado pessoal) e todo cliente que aponta para ele é recusado na
-  validação (o número fica em silêncio, o painel não abre). Os outros bots continuam funcionando.
+  MD inválido: o bot fica fora (log `bot_invalido` com o id do bot e, para cada cliente que aponta para ele, o slug do
+  cliente; sem dado pessoal) e todo cliente que aponta para ele é recusado na validação (o número fica em silêncio, o painel
+  não abre). Cada mensagem que chega a esse número gera de novo o log `bot_invalido` com `bot` e `cliente` (N-25), e o
+  checklist do admin aponta o MD do bot, não a config do cliente (BUG-26). Os outros bots continuam funcionando.
 - O `npm test` falha se algum bot do repositório for inválido ou se um cliente apontar para bot inexistente: erro de
   formato aparece antes do deploy.
 - Deploy: `vercel.json` empacota `ramos/**` nas funções (`functions › includeFiles`); `.vercelignore` tira `ramos/_*/`.
@@ -48,6 +50,7 @@ nome: Bot de Gás e Água
 ramo: Distribuidora de gás e água (pedidos com entrega)
 versao: 1.0.0
 status: teste
+atendimento: entrega
 ---
 ```
 
@@ -58,6 +61,7 @@ status: teste
 | `ramo` | descrição curta do ramo |
 | `versao` | `1.0` ou `1.0.0`. Suba a versão a cada mudança de treinamento (vai no diário). |
 | `status` | `teste` ou `producao`. Bot novo nasce `teste`. **Cliente com `status: "producao"` não pode usar bot em `teste`** (recusado na carga). Produção só com o OK do Thiago (regra 2). |
+| `atendimento` | `entrega`, `retirada`, `agendamento` ou `solicitacao` (BUG-23/24). Escolhe os textos padrão de LGPD (aviso de privacidade, "apagar meus dados"), as mensagens de status ao cliente, os rótulos do painel e a confirmação (tabela em §3.4.1). `entrega` exige a etapa `endereco`. Sem o campo, o motor deduz: com `endereco` = `entrega`; com `produto` e sem endereço = `retirada`; sem `produto` = `solicitacao`. O `_modelo` já vem com `solicitacao`; declare sempre. |
 
 Campo desconhecido no cabeçalho = erro.
 
@@ -68,8 +72,26 @@ Campo desconhecido no cabeçalho = erro.
   `## Instruções para IA` (opcionais). Seção com outro título ou repetida = erro.
 - Itens começam com `- ` ou `1. `. Atributos de uma etapa vêm logo abaixo, com 2 espaços de recuo: `  opcoes: A | B`.
 - Quebra de linha dentro de um texto: `\n`. Marcadores entre chaves (`{loja}`, `{n}`...) são trocados pelo motor.
+  **Marcador que a chave não aceita é erro na carga** (BUG-22/D7), com a lista dos válidos daquela chave, ex.:
+  `marcador desconhecido {cliente} em "saudacao" (válidos aqui: {loja})`. Antes ele chegava ao cliente escrito literalmente.
+- Chaves e ids sem acento: `- saudação:` dá `chave inválida "saudação": use sem acento (ex.: saudacao)` (BUG-25).
 - `<!-- comentário -->` é ignorado. Parágrafo explicativo solto (sem `chave:` no começo) também.
   Uma linha `chave: texto` **sem** o `- ` é erro (evita item esquecido por engano).
+- **Tamanho (N-17):** o arquivo tem no máximo **64 KB** e cada linha no máximo **2000 caracteres** (uma mensagem é uma
+  linha, com `\n` para quebrar). Acima disso o bot é recusado na carga com erro claro (só ele fica fora; os outros bots e
+  clientes continuam). O parser lê títulos e itens por operações de texto, sem expressão regular com retrocesso.
+- **Limite do WhatsApp (BUG-29):** cada texto tem de caber no tipo de mensagem em que vai: **1024** caracteres no corpo de
+  botões/lista (perguntas de `escolha`, `produto`, `quantidade`, `mais`, `referencia`, `pagamento`, `troco`, `nome` com
+  perfil, `apagarPergunta`, `corrigirPergunta`, `produtoAmbiguo`), **4096** em texto (o resto), **24** nos rótulos do
+  painel. O tamanho conta cada marcador no **tamanho máximo** depois de trocado: `{loja}` 60, `{dias}` 3, `{contato}` 212,
+  `{link}` 311, `{n}` 9, `{quando}` 13, `{hora}` 5, `{sufixo}` 16, `{texto}` 40, `{total}`/`{valor}`/`{troco}`/`{preco}` 16,
+  `{entrega}` 40, `{pedidos}` 60, `{previsao}` 60, `{agendado}` 24, `{status}` 60, `{produto}` 60, `{nome}` 60 (a config do
+  cliente é limitada a esses tamanhos: nome 60, produto 60, previsão 60, área 120, contato 200, link 300). Também são
+  conferidas as mensagens montadas com mais de um texto: saudação + aviso de fechado/devolvido + 1ª pergunta (1024 se for
+  botões/lista), `numeroNoProduto`/`produtoNaoAchado` + `perguntaProduto`, `apagarFeito` + `apagarPendente`, confirmação +
+  linha do Pix + `confirmacaoNovo`. **Margens documentadas:** `{itens}` (pergunta "mais algum?") conta como 300; se o pedido
+  for maior, o motor resume os itens ("• N itens de M produtos — R$ X") para caber em 1024. O título do resumo
+  (`confirmar`) vai até 200; o resto do corpo é o próprio resumo, que se encurta sozinho.
 - Nada de preço, horário, endereço, telefone, chave Pix, senha ou token no MD: isso é da config/variáveis do cliente.
 
 ### 3.3 `## Tom` (obrigatória, texto livre)
@@ -107,10 +129,45 @@ do motor (`lib/textos.js`). Os textos das etapas não ficam aqui, e sim na Triag
 | `longoDemais` | `{oque} {max}` | `statusPedido` | `{n} {status}` |
 | `semPedido` | | `limiteMensagens` | |
 | `limitePedidos` | `{n}` | `naoEntendi` | |
-| `ajuda` | | | |
+| `ajuda` | | `painelSaiu` (rótulo, até 24) | |
+| `painelEntregue` (rótulo, até 24) | | | |
 
-`{loja}` vale em todas. Os textos de LGPD são do núcleo: o bot pode reescrever, mas o conteúdo (o que é guardado, por
-quanto tempo, como apagar) tem de continuar dizendo o mesmo (revisão do `seguranca-bots`).
+`{loja}` vale em todas. Qualquer outro marcador fora da coluna = erro na carga (BUG-22).
+
+`painelSaiu`/`painelEntregue` são os rótulos dos dois botões de status do painel (e o nome do status em "cadê meu pedido",
+em minúsculas). `statusSaiu`/`statusEntregue` são as mensagens que o cliente recebe quando a equipe toca neles.
+
+**Textos de LGPD protegidos (N-18).** Podem ser reescritos (no MD ou em `textos` da config do cliente), mas só são aceitos se
+mantiverem os marcadores e frases obrigatórios abaixo (comparação sem acento e sem maiúscula); senão o bot (ou o cliente) é
+recusado na carga com `"<chave>" é texto de LGPD: ... (falta: ...)`. A revisão do conteúdo continua com o `seguranca-bots`.
+
+| Chave | Tem de conter |
+|---|---|
+| `avisoPrivacidade` | `{dias}`, `{contato}`, `{link}` e "apagar meus dados" |
+| `apagarPergunta` | "apagar" |
+| `apagarFeito` | `{n}` e "apagad" (apagados/apagado) |
+| `apagarPendente` | `{pedidos}` e "apagad" |
+| `apagarDesistiu`, `apagarDesistiuContinua` | "nada foi apagado" |
+
+O aviso de privacidade sai **numa mensagem de texto própria** (até 4096), logo depois da primeira resposta ao contato novo:
+nunca é cortado nem empurrado para fora do corpo de 1024 dos botões/lista por uma saudação longa.
+
+#### 3.4.1 Textos padrão por tipo de atendimento (BUG-23/24)
+
+Prioridade de um texto: `textos` da config > MD do bot > **padrão do tipo de atendimento** > padrão do motor (`lib/textos.js`).
+`entrega` usa o padrão do motor (fala de endereço e entrega). Os outros trocam estes textos (`PADROES_ATENDIMENTO` em
+`lib/textos.js`):
+
+| Tipo | Aviso de privacidade | Botões do painel | Ao cliente (status) |
+|---|---|---|---|
+| `entrega` | "Para entregar, guardamos seu nome, telefone, endereço e pedido..." | Saiu para entrega / Entregue | "saiu para entrega" / "entregue" |
+| `retirada` | "Para preparar o seu pedido, guardamos seu nome, telefone e os dados do pedido..." | Pronto para retirar / Retirado | "pronto para retirada" / "retirado" |
+| `agendamento` | "Guardamos seu nome, telefone e os dados do seu atendimento..." (neutro) | Confirmado / Concluído | "agendamento confirmado" / "atendimento concluído" |
+| `solicitacao` | o mesmo neutro | Em andamento / Concluída | "solicitação em andamento" / "concluída" |
+
+Fora do `entrega`, também mudam `apagarPergunta`, `apagarFeito`, `apagarPendente` (sem "endereço"), `confirmacao`,
+`confirmacaoAgendado` e `fechadoAgendado` (sem "entregue"); `agendamento` e `solicitacao` mudam ainda `statusPedido`,
+`semPedido`, `equipeTitulo`, `confirmacaoNovo` e `cancelado`. O que o bot escrever na `## Mensagens` continua valendo por cima.
 
 ### 3.5 `## Triagem` (obrigatória): as perguntas, em ordem
 
@@ -191,8 +248,9 @@ robô fica em silêncio até `menu` ou "Devolver ao robô".
 
 ### 3.9 `## Proibido` (obrigatória)
 
-Lista do que o bot não pode fazer ou prometer. **Limite honesto:** o roteiro só manda os textos escritos no MD, então ele
-já não "inventa"; esta lista serve para quem revisa o treinamento e vai para as instruções da IA (quando ligada).
+Lista do que o bot não pode fazer ou prometer. **Limite honesto (N-26):** "Proibido" é **orientação** para a IA e para quem
+revisa o treinamento, **não é filtro**: o roteiro não confere as mensagens contra esta lista. Ele já não "inventa" porque só
+manda os textos escritos no MD; a lista vai para as instruções da IA (quando ligada). Não vender ao cliente como bloqueio.
 
 ### 3.10 `## Instruções para IA` (opcional, texto livre)
 
@@ -205,12 +263,20 @@ Só é usado se a IA estiver ligada (seção 5).
 2. **Escrever a triagem** (1 a 2 h): listar as perguntas que um atendente faz, na ordem. Para cada uma: escolha (opções
    fechadas) ou pergunta (texto livre, com `min`/`max`/`formato`). Se for venda com entrega, usar as etapas do ramo de pedidos.
 3. **Dados obrigatórios e repasse** (15 min): o que não pode faltar e quando chamar uma pessoa.
-4. **Mensagens e tom** (30 min): saudação, confirmação (`confirmacao`, `confirmacaoNovo`), título do aviso à equipe
-   (`equipeTitulo`), `cancelado`, `statusPedido`/`semPedido` se não for "pedido".
+4. **Mensagens e tom** (30 min): declarar `atendimento:` no cabeçalho (§3.1). Saudação, confirmação (`confirmacao`,
+   `confirmacaoNovo`), título do aviso à equipe (`equipeTitulo`), `cancelado`, `statusPedido`/`semPedido` se não for
+   "pedido". **Bot sem entrega (D7):** revisar `avisoPrivacidade`, `apagarPergunta`, `apagarFeito`, `apagarPendente`,
+   `statusSaiu`, `statusEntregue`, `painelSaiu` e `painelEntregue`: o padrão do tipo (§3.4.1) já é coerente; se reescrever,
+   os de LGPD têm de manter os marcadores obrigatórios (§3.4).
 5. **Proibido e instruções para IA** (15 min).
-6. **Testar** (30 min): `npm test` (o teste "bots do repositório" acusa erro de formato com arquivo e linha). Para o
-   roteiro, copiar `test/ramo-generico.test.mjs` com as respostas do ramo novo (conversa simulada, sem a Meta).
-7. **Apontar um cliente**: `npm run novo-cliente -- <slug> --bot <id> "Nome"` (nasce `ativo: false`, `status: "teste"`).
+6. **Testar** (30 min): `npm test`. Todo bot de `ramos/<id>/` (pastas sem `_`) já é **carregado e validado sozinho** pelo
+   teste "bots do repositório" (`test/instrucoes.test.mjs`): erro de formato aparece com arquivo e linha, sem escrever teste
+   nenhum (D6). Para testar o **roteiro** do bot novo (conversa simulada, sem a Meta), copiar `test/ramo-generico.test.mjs`:
+   ele registra o bot com `registrarBot(lerBotDeArquivo(...))` e um cliente fictício próprio (phone id, equipe e senha
+   fictícios); troque o caminho do MD, o cliente e as respostas.
+7. **Apontar um cliente**: `npm run novo-cliente -- <slug> --bot <id> "Nome"` (dentro de `bots/distribuidora`; nasce
+   `ativo: false`, `status: "teste"` e só com os blocos que o bot usa). `npm test` de novo: tem de continuar verde (o teste do
+   `novo-cliente` não depende mais da lista real de clientes, BUG-21 resolvido).
 8. **Revisão**: `qa-bots` (roteiro de conversa) e `seguranca-bots` (dados coletados = o mínimo; LGPD). Registrar a versão no diário.
 9. **Produção** só com o OK do Thiago: `status: producao` no MD e na config do cliente.
 
@@ -231,7 +297,13 @@ Thiago) **e** `ia: { ativa: true }` na config do cliente. Faltou qualquer uma: n
   `ia_falhou` só com o motivo).
 - Custo: cada chamada é cobrada pela Anthropic; preço **[A CONFIRMAR]** em `docs/custos.md`. Ligar só com o valor
   aprovado pelo Thiago (regra 4) e com o cliente avisado no termo de dados (o texto da mensagem vai para a Anthropic).
-- Testes só com `fetch` simulado (`test/ia.test.mjs`); nenhuma chamada real foi feita.
+- **Tetos de custo (N-20), preparados com a IA ainda desligada:** por cliente por dia (`ia.maxPorDia`, padrão 100), por
+  contato por dia (`ia.maxPorContatoDia`, padrão 5) e disjuntor (`ia.disjuntorFalhas` falhas seguidas, padrão 5, pausam a IA
+  por `ia.pausaMin` minutos, padrão 10; log `ia_pausada`). Acima do teto a API não é chamada (log `ia_bloqueada` com o
+  motivo) e o roteiro segue normal. Contadores do dia (chamadas, falhas, bloqueadas, pausada) em `/admin/clientes`, só números.
+- **Sem nova chamada na mesma mensagem (N-22):** o resultado da IA fica guardado por id de mensagem (7 dias, só
+  `{intencao, itens}` já filtrados, sem texto do cliente); reenvio da Meta e "Reprocessar" do painel usam o guardado.
+- Testes só com `fetch` simulado (`test/ia.test.mjs`, `test/senhas-ia.test.mjs`); nenhuma chamada real foi feita.
 
 ## 6. Limites honestos e como acrescentar etapas
 

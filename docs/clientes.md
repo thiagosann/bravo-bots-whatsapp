@@ -21,8 +21,13 @@ O admin não grava nada: o repositório continua sendo a fonte única (regra 7).
    pagamentos e área. "Gerar config" mostra o `clientes/<slug>/config.js`, as 2 linhas para o `clientes/index.js`, os
    **nomes** das variáveis a criar e o comando equivalente (`npm run novo-cliente -- <slug> --bot <id> "Nome"`, que cria o
    arquivo e registra no índice de uma vez). "Baixar config.js" baixa o arquivo. O cliente nasce `ativo: false`, `status: "teste"`.
-2. **Repositório**: colocar o arquivo em `clientes/<slug>/config.js` (ou rodar o comando), registrar no índice, trocar os
-   produtos de exemplo e preencher `privacidade`; `npm test` verde; commit; publicar.
+2. **Repositório**: um dos dois caminhos, **não os dois** (D3):
+   - **baixar** o `config.js`, colocá-lo em `bots/distribuidora/clientes/<slug>/config.js` e acrescentar as 2 linhas mostradas
+     em `bots/distribuidora/clientes/index.js`; **ou**
+   - **rodar o comando** dentro de `bots/distribuidora` (é lá que fica o `package.json`; na raiz do repositório o `npm run`
+     não existe): `cd bots/distribuidora && npm run novo-cliente -- <slug> --bot <id> "Nome"`. Ele cria o arquivo e registra
+     no índice; se o arquivo já tiver sido colocado à mão, ele recusa com "clientes/<slug> já existe" e não muda nada.
+   Depois: trocar os produtos de exemplo (se o bot tiver produtos) e preencher `privacidade`; `npm test` verde; commit; publicar.
 3. **Vercel** (só o Thiago cola os valores): criar as variáveis com os nomes que o admin mostrou; publicar de novo.
 4. **`/admin/clientes/<slug>`** (checklist): cada ❌ diz o que fazer e onde (Vercel › Settings › Environment Variables com o
    nome exato; Meta › WhatsApp › Configuration com o link do webhook para copiar; modelo de aviso; horário; privacidade).
@@ -43,27 +48,28 @@ npm run novo-cliente -- pizzaria-centro --bot gas-agua "Pizzaria Centro"
 ```
 Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo/config.js`, já com `bot`, `ativo: false`
 e `status: "teste"`) e registra o cliente em `clientes/index.js`. `--bot` é obrigatório; bot inexistente ou com MD
-inválido = recusa. Edite a cópia:
+inválido = recusa. A config segue o bot (BUG-28): bot sem a etapa `produto` não ganha `produtos`; sem `pagamento`, não ganha
+`pagamentos`; sem `produto` nem `endereco`, não ganha `entrega` (igual ao gerador do `/admin/novo-cliente`). Edite a cópia:
 
 | Campo | O que preencher |
 |---|---|
 | `ativo` | nasce `false` (OBS-27): o bot não atende e o painel não abre. Mude para `true` só depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago |
 | `status` | `"teste"` (padrão) ou `"producao"`. Produção só com o OK do Thiago, e o bot também tem de estar `producao` (senão a config é recusada) |
 | `bot` | id do bot (pasta em `ramos/`). Bot inexistente ou inválido = cliente recusado na carga |
-| `nome` | nome mostrado ao cliente final e no painel |
+| `nome` | nome mostrado ao cliente final e no painel (até 60 caracteres: entra na saudação) |
 | `fuso` | fuso do negócio (`America/Fortaleza`, `America/Sao_Paulo`...) |
 | `produtos` | id, nome, preço (só os 9 primeiros aparecem na lista do WhatsApp); `apelidos` opcionais. Só exigido se o bot tem a etapa `produto` |
 | `pagamentos` | 1 a 3 formas (`troco: true` pergunta o troco; id `pix` mostra a chave). Só exigido se o bot tem a etapa `pagamento` |
-| `entrega` | `taxa` (R$), `previsao` (texto), `area` (opcional, texto mostrado na pergunta do endereço). Só exigido com `produto` |
+| `entrega` | `taxa` (R$), `previsao` (texto, até 60), `area` (opcional, até 120, mostrado na pergunta do endereço). Só exigido com `produto` |
 | `horario` | faixas por dia e `aceitarAgendado` (padrão: aceita e avisa "será entregue a partir das HH:MM"); sem o bloco = 24 h |
 | `modeloAviso` | nome e idioma do modelo aprovado na Meta (padrão `aviso_novo_pedido`, `pt_BR`); `null` desliga |
 | `retencaoDias` | prazo dos dados pessoais nos pedidos (combinar no contrato; padrão 90) |
 | `conversas` | `true` (padrão) liga o dashboard de conversas e o registro das mensagens; `false` desliga |
 | `retencaoConversasDias` | prazo do histórico das conversas, contado da última atividade (padrão 30; proposta a aprovar; 1 a 365) |
-| `privacidade` | contato do responsável e link da política (aparecem no aviso de privacidade) |
+| `privacidade` | contato do responsável (até 200) e link da política (até 300); aparecem no aviso de privacidade |
 | `limites` | opcional (N-3): `{ msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 }` por contato (esses são os padrões) |
-| `textos` | só os textos que este cliente quer diferentes dos do bot (mesmas chaves do MD; lista em `instrucoes-bot.md` §3.4 e `lib/textos.js`). Chave desconhecida = recusa |
-| `ia` | `{ ativa: false }` (padrão). `true` só com `IA_ATIVA`/`ANTHROPIC_API_KEY` na Vercel e valor aprovado pelo Thiago (`instrucoes-bot.md` §5) |
+| `textos` | só os textos que este cliente quer diferentes dos do bot (mesmas chaves do MD; lista em `instrucoes-bot.md` §3.4 e `lib/textos.js`). Valem as mesmas regras do MD: chave desconhecida, marcador que a chave não aceita, texto acima do limite do WhatsApp ou texto de LGPD sem os marcadores obrigatórios = cliente recusado (`instrucoes-bot.md` §3.2 e §3.4) |
+| `ia` | `{ ativa: false }` (padrão). `true` só com `IA_ATIVA`/`ANTHROPIC_API_KEY` na Vercel e valor aprovado pelo Thiago (`instrucoes-bot.md` §5). Tetos opcionais (N-20): `maxPorDia` (100), `maxPorContatoDia` (5), `disjuntorFalhas` (5), `pausaMin` (10) |
 | `env` | **nomes** das variáveis da Vercel (já vêm preenchidos pelo script) |
 
 Rode `npm test`: o teste `config dos clientes do repositório é válida` acusa campo errado (e "bots do repositório" acusa MD do bot inválido).
@@ -81,6 +87,24 @@ Vercel › projeto `bot-distribuidora-teste` › Settings › Environment Variab
 
 As variáveis gerais já existentes (`WHATSAPP_TOKEN`, `VERIFY_TOKEN`, `APP_SECRET`, Redis) servem a todos os clientes.
 Depois de criar ou mudar variável, é preciso publicar de novo.
+
+**Senhas diferentes (N-19).** `ADMIN_SENHA` e cada `PAINEL_SENHA__<SLUG>` têm de ser diferentes entre si (gerenciador de
+senhas, 32+ caracteres). Se duas forem iguais, os painéis afetados (e o admin, se for a dele) respondem 503 "senhas
+repetidas" para quem acerta a senha, e o `/admin` mostra o alerta com os slugs (nunca o valor).
+
+**Cliente `distribuidora-teste`: nomes legados E novos (D2).** Só para este cliente, cada variável aceita dois nomes; vale o
+primeiro que existir:
+
+| Para | Nome novo (padrão de todo cliente) | Nome legado (aceito) |
+|---|---|---|
+| número | `WA_PHONE_ID__DISTRIBUIDORA_TESTE` | `WHATSAPP_PHONE_ID` |
+| equipe | `EQUIPE_WA__DISTRIBUIDORA_TESTE` | `DISTRIBUIDORA_WA` |
+| senha do painel | `PAINEL_SENHA__DISTRIBUIDORA_TESTE` | `PAINEL_SENHA` |
+| Pix | `PIX_CHAVE__DISTRIBUIDORA_TESTE` | `PIX_CHAVE` |
+| token próprio | `WA_TOKEN__DISTRIBUIDORA_TESTE` | (`WHATSAPP_TOKEN`, o geral) |
+
+Quem já criou os nomes legados não precisa renomear: o checklist do admin (`/admin/clientes/distribuidora-teste`) mostra
+✅ com "(nome antigo, aceito; o novo é ...)". Se os dois existirem, vale o novo. Para clientes novos, só os nomes novos.
 
 ## 3. Número na Meta
 1. No mesmo app da Meta (o webhook já aponta para `https://bot-distribuidora-teste.vercel.app/api/webhook`), adicionar o

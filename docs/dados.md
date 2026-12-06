@@ -34,7 +34,7 @@ Observações:
 - O texto das mensagens **não** é guardado (bom para minimização).
 - Mudar status no painel regrava `p:<n>` com novo TTL de 90 dias, ou seja, o prazo conta a partir da última alteração, não da criação.
 - Sem Redis configurado, o código usa memória do processo (perde tudo entre invocações; ver `arquitetura.md` §11 item 2).
-- Telefones da equipe ficam na variável `DISTRIBUIDORA_WA`, fora do banco e do repositório (correto).
+- Telefones da equipe ficam numa variável da Vercel, fora do banco e do repositório (correto): `EQUIPE_WA__<SLUG>` para cada cliente; o `distribuidora-teste` aceita também o nome legado `DISTRIBUIDORA_WA` (os dois valem; vale o novo se existirem os dois; tabela em `docs/clientes.md` §2, D2).
 
 ---
 

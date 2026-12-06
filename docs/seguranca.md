@@ -1,6 +1,6 @@
 # Segurança, privacidade e políticas (seguranca-bots)
 
-**Terceira revisão em 2026-12-06 (seção 1.2.2: MD/parser, IA, admin, registro, saúde, deploy; achados N-17 a N-27; checklist final na seção 7).** Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
+**Terceira revisão em 2026-12-06 (seção 1.2.2: MD/parser, IA, admin, registro, saúde, deploy; achados N-17 a N-27; checklist final na seção 7). Rodada final do dev-bots no mesmo dia: situação de N-17 a N-27 na seção 1.2.3 (versão 0.7.0, 202 testes, deploy `dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ`).** Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
 Regra: sem fonte oficial, o item fica [A CONFIRMAR]. Nada aqui é parecer jurídico.
 Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 
@@ -122,6 +122,36 @@ Escopo: `lib/instrucoes.js`, `lib/bots.js`, `lib/registro.js`, `lib/ia.js`, `api
 | P3 | N-26 | **Parser usa `in` em objetos comuns:** `- constructor: texto` na Triagem é aceito como etapa (`sequencia[0]` vira uma função; medido) e `validacoes` aceita nomes como `toString` (erro não tratado, o bot só fica fora). Falha só em tempo de conversa daquele bot. A seção "Proibido" **não é aplicada pelo roteiro**: só vira texto do prompt da IA e documentação; não deve ser vendida ao cliente como bloqueio | `lib/instrucoes.js:121,131,171,183,332` | Trocar por `Object.hasOwn` (ou `Map`); escrever em `docs/instrucoes-bot.md` que "Proibido" é orientação para a IA, não filtro |
 | P3 | N-27 | Detalhes do admin: (a) o token CSRF é determinístico (HMAC da senha) e nunca muda até a senha mudar; se vazar em print, vale como pista para ataque offline à senha (inviável com 20+ aleatórios); (b) `registrarFalhaSenha` faz `INCR` e `EXPIRE` em dois comandos: se o segundo falhar, o IP fica bloqueado sem prazo (`lib/store.js:328`); (c) cada abertura do admin lê TODOS os pedidos de 7 dias e TODAS as conversas de cada cliente só para contar (`lib/store.js:295-316`): custo e tempo crescem com o uso e todos os dados pessoais passam pela memória da função do admin (não saem, mas ampliam o impacto de um bug futuro) | `api/admin.js:69`, `lib/store.js:295-331` | (a) incluir um sal aleatório guardado no Redis e rotacionável; (b) `SET chave 1 EX seg NX` + `INCR`, ou script único; (c) contadores incrementais por dia (`t:<slug>:n:<dia>`) em vez de varredura; até lá, cachear o resumo por 60 s |
 
+### 1.2.3 Situação de N-17 a N-27 depois da rodada final (dev-bots, 2026-12-06)
+
+Código na versão 0.7.0 (commits `544fce6` e `ee21cc6`). `npm test`: **202 testes, 202 verdes** (Node 22). Cada correção tem
+teste que **falha sem ela**: 20 mutações (desfazer a correção e rodar o teste) conferidas, todas falharam como esperado.
+Publicado com `npm run deploy:teste` em `dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ` e conferido no ar (abaixo).
+
+| Id | Situação | O que mudou | Teste (falha sem a correção) |
+|---|---|---|---|
+| N-17 | **RESOLVIDO** | `lib/instrucoes.js`: antes de qualquer leitura, arquivo > 64 KB (`MAX_ARQUIVO`) e linha > 2000 caracteres (`MAX_LINHA`) = erro claro com arquivo e linha; títulos, itens, atributos, cabeçalho, "escolhas" e comentários lidos por operação de string (`lerTitulo`, `lerItem`, `separar`, `lerAtributo`, `indexOf`), sem regex com retrocesso. Só o bot ruim fica fora | `parser-limites.test.mjs` "N-17: linha patológica..." (20 mil espaços recusada em < 100 ms; 7 linhas patológicas de até 2000 caracteres em < 100 ms cada; com a regex antiga o caso cúbico leva ~950 ms) e "N-17: arquivo acima de 64 KB..." |
+| N-18 | **RESOLVIDO** (parte de código) | `lib/textos.js` `LGPD_OBRIGATORIO`: `avisoPrivacidade` só com `{dias}`, `{contato}`, `{link}` e "apagar meus dados"; `apagarPergunta` com "apagar"; `apagarFeito` com `{n}` e "apagad"; `apagarPendente` com `{pedidos}` e "apagad"; `apagarDesistiu*` com "nada foi apagado". Vale no MD (parser) e em `textos` da config (`validarCliente`); documentado em `instrucoes-bot.md` §3.4. O aviso sai em **mensagem de texto própria** (`lib/fluxo.js` `comAviso`), nunca dentro do corpo de 1024 | `lgpd.test.mjs` "N-18: aviso ... em mensagem PRÓPRIA", "N-18: saudação longa não corta...", "N-18: aviso e apagar* só podem ser reescritos..." · Pendente (processo, não código): OK do Thiago registrado para mudança em `ramos/**` e `textos`; CODEOWNERS |
+| N-19 | **RESOLVIDO** | `lib/clientes.js` `senhasRepetidas()` compara **hashes** (SHA-256 com prefixo, em memória) de `ADMIN_SENHA` e de cada senha de painel. Painel com senha repetida = 503 "senhas repetidas" só para quem acerta a senha (`api/painel.js` `entrar`, vale para pedidos, falhas e conversas); admin com a senha de um painel = 503 com os slugs (só para quem acerta); `/admin` mostra o item "Senhas diferentes (admin e cada painel)" e o alerta no cartão do cliente; checklist "Senha do painel diferente das outras". Nunca exibe valor | `senhas-ia.test.mjs` "N-19: dois painéis com a mesma senha..." e "N-19: ADMIN_SENHA igual à senha de um painel..." |
+| N-20 | **RESOLVIDO (preparado; IA continua desligada)** | `lib/ia.js` `consultarIA`: teto por cliente/dia (`ia.maxPorDia`, padrão 100), por contato/dia (`ia.maxPorContatoDia`, 5), disjuntor (`ia.disjuntorFalhas` falhas seguidas, 5, pausam por `ia.pausaMin`, 10 min; log `ia_pausada`); acima do teto a API não é chamada (log `ia_bloqueada`). Contadores `ia_chamada`, `ia_falhou`, `ia_bloqueada` e "pausada" em `/admin/clientes` (só números). Faixas validadas na config | `senhas-ia.test.mjs` "N-20: teto por cliente/dia e por contato/dia...", "N-20: disjuntor...", "N-20: config da IA validada" · Pendente [T]: limite de gasto no console da Anthropic, chave exclusiva, log de tokens |
+| N-21 | ABERTO | fora desta rodada (aviso com a frase da IA, mascarar números/e-mails, suboperador): decisão do Thiago + advogado antes de ligar a IA | — |
+| N-22 | **RESOLVIDO** (cache) | Resultado da IA guardado por id de mensagem (`t:<slug>:ia:r:<id>`, 7 dias, só `{intencao, itens}` filtrados); reenvio da Meta e "Reprocessar" do painel usam o guardado e não chamam a API | `senhas-ia.test.mjs` "N-22: reenvio da Meta (mesmo id) e 'Reprocessar'..." · Pendente: limitar a IA a 10 unidades/3 itens (hoje vale `quantidade.max`, e a confirmação final continua obrigatória) |
+| N-23 | ABERTO | identificadores da API da Anthropic sem conferência na fonte oficial; nenhuma chamada real feita | — |
+| N-24 | **RESOLVIDO** | `scripts/deploy-teste.mjs`: lista de bloqueio fixa no código (`.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.crt`, `.git/`, `.vercel/`, `node_modules/`, `*.log`, `.npmrc`, chave SSH, nome com secret/token/senha/password/credential), conferida sobre o que **seria enviado** (depois do `.vercelignore`); achou = lista, "RECUSADO" e sai com erro antes do `npm test` e da publicação (também no modo só-listar) | `rodada-final.test.mjs` "N-24: deploy-teste recusa e para..." · Pendente: conferir `TEAM`/`PROJ` antes de publicar |
+| N-25 | **RESOLVIDO** | Mensagem para o número de um cliente com bot de MD inválido = log `bot_invalido` com `bot` e `cliente` (sem telefone nem nome); config inválida por outro motivo = `cliente_invalido` com o slug; número de ninguém continua `cliente_desconhecido`. Na carga, `bot_invalido` também sai com cada cliente afetado. Checklist aponta o MD (BUG-26). `npm test` já carrega todos os ramos | `rodada-final.test.mjs` "N-25/BUG-26..." · Pendente: alerta ativo (contador do dia/aviso), hoje só log + admin |
+| N-26 | **RESOLVIDO** | `Object.hasOwn` no parser (seções, etapas, atributos, dados, validações, faixas) e em `validarCliente` (`textos`, `limites`); "Proibido" documentado como orientação para a IA, não filtro (`instrucoes-bot.md` §3.9) | `parser-limites.test.mjs` "N-26: nomes do protótipo..." |
+| N-27 | **RESOLVIDO** (a) e (b) | (a) `lib/csrf.js`: token `<t>.<nonce>.<hmac>` com carimbo de tempo (vale 12 h), 12 bytes aleatórios por página e HMAC de chave derivada da senha + escopo (admin ou `painel:<slug>`); vencido, adulterado, de outro cliente ou de outra senha = 403. (b) `incrComPrazo` = `SET chave 0 EX seg NX` + `INCR` numa ida só (pipeline) no limite de senha do painel e do admin, no contador de pedidos por contato e nos contadores do dia | `rodada-final.test.mjs` "N-27: token CSRF..." e "N-27: limite de senha cria o contador JÁ com prazo..." · Pendente (c): contadores incrementais no resumo do admin em vez de varrer pedidos/conversas |
+
+**Conferido no ar (`dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ`, 2026-12-06, só GET e POST sem assinatura):** `/api/saude` = 200
+`{"ok":true,"versao":"0.7.0","commit":null}`; `GET /api/webhook` sem token ou com token errado = 403; `POST /api/webhook`
+(sem e com assinatura ruim) = 503 (o projeto de teste ainda não tem `APP_SECRET`); `/painel` = 404; `/painel/<slug>`,
+`/falhas`, `/conversas` e `/painel/nao-existe` = 401; `/admin`, `/admin/bots`, `/admin/clientes`, `/admin/clientes/<slug>`,
+`/admin/novo-cliente`, `/api/admin?p=bots`, senha errada e POST sem senha = 401; `/ramos/...md`, `/lib/*.js`,
+`/clientes/.../config.js`, `/scripts/...`, `/package.json`, `/vercel.json`, `/.vercelignore`, `/LEIA.md`, `/test/...`,
+`/.env`, `/.git/config` = 404; cabeçalhos `X-Frame-Options: DENY`, CSP com `frame-ancestors 'none'` (admin com nonce),
+`X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `X-Robots-Tag`, HSTS e `Cache-Control: no-store` nos
+painéis presentes. Nenhuma senha foi tentada.
+
 ### 1.3 O que foi verificado e está correto
 - **Isolamento entre clientes:** o cliente vem só de `value.metadata.phone_number_id` (`api/webhook.js:113`) depois da assinatura; id desconhecido, inativo ou repetido em dois clientes = ignorado (`lib/clientes.js:165-171`). Forjar um `phone_number_id` exige o `APP_SECRET` (assinatura cobre o corpo inteiro). Todas as chaves do Redis passam por `k()` com prefixo `t:<slug>:` e o slug é validado (`lib/store.js:32,40-41`); slug não aceita ":" nem maiúsculas, então `t:a:` e `t:a-b:` nunca colidem. Painel: slug do caminho com regex `[a-z0-9-]+` e busca exata na lista (`api/painel.js:160,214`); a senha, o token CSRF e o limite de tentativas são por cliente (`:176,193`), então a senha de A não abre B. Pedido `n` é sequência por cliente (`pedido:seq` com prefixo).
 - **Injeção em HTML do painel:** todo valor vindo do cliente passa por `esc()` (`api/painel.js:150`): nome, telefone, endereço, referência, troco, agendado, status, links (`:231-235`). `mapa` é montado pelo servidor (`lib/fluxo.js` `mapa()`), começa em `https://`. Os demais interpolados (`n`, `dia`, `slug`, totais) são número, regex ou cadastro. Nome da loja escapado no `<title>` e `<h1>`. Sem JavaScript na página. Falta só a CSP como defesa em profundidade (N-6).
@@ -134,7 +164,7 @@ Escopo: `lib/instrucoes.js`, `lib/bots.js`, `lib/registro.js`, `lib/ia.js`, `api
 
 ## 2. Inventário de segredos
 
-Atualização do motor multi-cliente: as variáveis por cliente têm nome `WA_PHONE_ID__<SLUG>`, `WA_TOKEN__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (o cliente `distribuidora-teste` aceita também os nomes antigos `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`). `WHATSAPP_TOKEN` é o token geral usado quando o cliente não tem o seu (`lib/clientes.js:178`); `VERIFY_TOKEN`, `APP_SECRET` e o Redis são únicos do deploy. O `PIX_CHAVE` é lido por `ctx.pixChave()` (`lib/clientes.js:181`), não existe `lib/catalogo.js`. Variáveis ainda não colocadas no deploy de teste (webhook 503).
+Atualização do motor multi-cliente: as variáveis por cliente têm nome `WA_PHONE_ID__<SLUG>`, `WA_TOKEN__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (o cliente `distribuidora-teste` aceita os nomes legados `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE` **e** os novos `*__DISTRIBUIDORA_TESTE`; vale o novo se existirem os dois; o checklist do admin mostra ✅ para qualquer um dos dois e diz qual está em uso; D2, `docs/clientes.md` §2). Na tabela abaixo, `WHATSAPP_PHONE_ID`, `PAINEL_SENHA`, `DISTRIBUIDORA_WA` e `PIX_CHAVE` valem também para os nomes novos de cada cliente. `WHATSAPP_TOKEN` é o token geral usado quando o cliente não tem o seu (`lib/clientes.js:178`); `VERIFY_TOKEN`, `APP_SECRET` e o Redis são únicos do deploy. O `PIX_CHAVE` é lido por `ctx.pixChave()` (`lib/clientes.js:181`), não existe `lib/catalogo.js`. Variáveis ainda não colocadas no deploy de teste (webhook 503).
 
 Regra geral: todos ficam só nas variáveis de ambiente da Vercel (projeto do cliente). Quem cola é o Thiago. Nunca em arquivo, commit, diário, chat ou print. Se alguém colar um segredo em qualquer lugar: avisar, não usar, pedir revogação imediata.
 
@@ -180,7 +210,7 @@ Cada mensagem recebida gera pelo menos uma mensagem enviada. Hoje a janela de 24
 
 ### 3.5 Painel admin (`/admin`) — modelo de acesso
 - **Quem acessa**: só a Bravo, com a senha `ADMIN_SENHA` (variável da Vercel, 20+ caracteres; colada pelo Thiago). É
-  separada das senhas dos clientes por convenção e não abre os painéis deles; **o código ainda não impede nem alerta se o valor for igual ao de um painel (N-19)**.
+  separada das senhas dos clientes por convenção e não abre os painéis deles; **desde 2026-12-06 o código compara por hash e, se o valor for igual ao de um painel, desliga o admin e esse painel (503 "senhas repetidas") e alerta no `/admin` (N-19, seção 1.2.3)**.
 - **Autenticação**: Basic auth (o mesmo esquema dos painéis, realm próprio "Admin Bravo"), comparação em tempo constante.
   Sem `ADMIN_SENHA` = 401 para tudo, igual a senha errada (nenhuma dica). Na Vercel, senha com menos de 20 caracteres = 503
   "senha fraca" só para quem acerta. 10 erros em 15 min por IP = 429; a chave é global (`adm:rl:<hash do IP>`, sem IP em claro
@@ -308,18 +338,18 @@ Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, deci
 **B. Código e testes**
 - [x] [E] Webhook falha fechado sem `APP_SECRET`; painel com comparação constante, limite e CSRF; logs sem dado pessoal; aviso e "apagar meus dados"; isolamento `t:<slug>:`; N-1, N-2, N-3, N-6, N-8, N-9, N-10, N-11, N-12, N-14, N-15 (rodadas anteriores)
 - [x] [E] Admin só com agregados, sem valor de variável, CSRF, limite, CSP com nonce (testado e conferido no ar)
-- [ ] [E] **N-17** limite de tamanho e fim do ReDoS no parser do MD (bloqueia tudo: sem isso um MD ruim derruba todos os clientes)
-- [ ] [E] **N-18** chaves de LGPD protegidas no MD e na config; aviso em mensagem própria
-- [ ] [E] **N-19** alerta e bloqueio de senha repetida (admin x painéis x entre clientes)
+- [x] [E] **N-17** limite de tamanho e fim do ReDoS no parser do MD (dev-bots, 2026-12-06, 1.2.3)
+- [x] [E] **N-18** chaves de LGPD protegidas no MD e na config; aviso em mensagem própria (dev-bots, 2026-12-06; falta a regra de processo/CODEOWNERS)
+- [x] [E] **N-19** alerta e bloqueio de senha repetida (admin x painéis x entre clientes) (dev-bots, 2026-12-06)
 - [ ] [E] N-7 `validarCliente` recusa cliente ativo em produção sem `privacidade.contato` e `link`
-- [ ] [E] N-24 lista de bloqueio no `deploy-teste.mjs`; N-25 log `cliente_invalido` e teste que carrega todos os ramos; N-26 `Object.hasOwn`
-- [ ] [E] Conferir o deploy no ar depois de cada mudança (GET: 404 nos arquivos, 401 no admin e no painel, `/api/saude` 200)
+- [x] [E] N-24 lista de bloqueio no `deploy-teste.mjs`; N-25 log `bot_invalido`/`cliente_invalido` com o slug e teste que carrega todos os ramos; N-26 `Object.hasOwn` (dev-bots, 2026-12-06)
+- [ ] [E] Conferir o deploy no ar depois de cada mudança (GET: 404 nos arquivos, 401 no admin e no painel, `/api/saude` 200) — feito para `dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ` (1.2.3); repetir a cada deploy
 - [ ] [E] Apagamento testado ponta a ponta no ar com número de teste e dado fictício; QA roda o roteiro completo (`docs/testes/distribuidora.md`)
-- [ ] [E] Alerta ativo para falha de processamento (hoje só o painel e o admin mostram) e para bot inválido (N-25)
+- [ ] [E] Alerta ativo para falha de processamento (hoje só o painel e o admin mostram) e para bot inválido (N-25: hoje log `bot_invalido` com bot e cliente + admin)
 
 **C. IA (só se for ligar; hoje está desligada e deve ficar assim até tudo abaixo)**
-- [ ] [E] N-20 teto por cliente/dia, por contato/dia, disjuntor, contadores no admin, teste "acima do limite não chama a API"
-- [ ] [E] N-22 sem IA em repetição/reprocesso; limite de unidades; teste de que nenhum caminho da IA cria pedido sem "Confirmar"
+- [x] [E] N-20 teto por cliente/dia, por contato/dia, disjuntor, contadores no admin, teste "acima do limite não chama a API" (dev-bots, 2026-12-06)
+- [ ] [E] N-22 sem IA em repetição/reprocesso (**feito**, 2026-12-06); limite de 10 unidades/3 itens e teste de que nenhum caminho da IA cria pedido sem "Confirmar" (pendentes)
 - [ ] [E] N-21 (d) mascarar número longo e e-mail antes de enviar; aviso de privacidade com a frase da IA
 - [ ] [T] Aprovar o custo mensal e criar chave Anthropic exclusiva com limite de gasto no console [A CONFIRMAR onde]; colar `ANTHROPIC_API_KEY` e `IA_ATIVA=1`
 - [ ] [T] Incluir a Anthropic como suboperador no contrato (N-21); advogado avalia transferência internacional
