@@ -16,7 +16,9 @@
 ---
 
 ## v0 · Bot de teste (agora)
-**Estado (02/12):** código v1 + motor multi-cliente + dashboard de conversas publicados (140 testes, deploy `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG`). Falta só a parte manual do Thiago (`docs/passo-a-passo-thiago.md`, fase 1). Itens de v1 e v2 no código já foram adiantados: endurecimento, horário, LGPD, modelo de aviso, painel por cliente, conversas com atendimento pela tela, resiliência (fila de falhas).
+**Estado (06/12):** plataforma v0.7.0 no ar em teste (`dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ`, 202 testes): bots treinados por `ramos/<bot>/instrucoes.md` (gas-agua), etapas genéricas, IA opcional desligada com tetos, painel admin/CRM `/admin`, checklist de integração, gerador de cliente, `npm run deploy:teste`. Falta só o manual do Thiago (`docs/passo-a-passo-thiago.md`). 2º ramo: depois, a escolher.
+
+**Estado anterior (02/12):** código v1 + motor multi-cliente + dashboard de conversas publicados (140 testes, deploy `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG`). Falta só a parte manual do Thiago (`docs/passo-a-passo-thiago.md`, fase 1). Itens de v1 e v2 no código já foram adiantados: endurecimento, horário, LGPD, modelo de aviso, painel por cliente, conversas com atendimento pela tela, resiliência (fila de falhas).
 
 Entregas:
 - [x] Roteiro fixo (produto → quantidade → mais itens → endereço/localização → referência → pagamento → troco → nome → confirmar).

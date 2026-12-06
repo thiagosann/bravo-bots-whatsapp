@@ -73,3 +73,10 @@
 - Segurança: N-17 a N-27; P1: parser do MD com regex cúbica (uma linha ruim trava todos os clientes), textos de LGPD sobrescrevíveis sem validação, senhas repetidas admin/painel. Antes da IA: teto de custo, aviso de transferência à Anthropic.
 - QA: CT-201 a CT-278 (gas-agua via MD OK; bot genérico ponta a ponta OK; admin sem vazamento); BUG-21 (bloqueia: teste quebra ao adicionar cliente real) a BUG-29; D1–D7. Roteiro manual docs/testes/plataforma.md.
 - Passo a passo: D1 e D5 corrigidos por mim. Rodada final de correções com o dev-bots em andamento.
+
+### 2026-12-06 18:51 — ENTREGA
+- O quê: plataforma de bots treináveis pronta em teste (pedido do Thiago via master, 06/12).
+- Resultado: v0.7.0 no ar, deploy dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ, 202 testes ok (conferido por mim). No ar: /api/saude 200 sem dados; /admin, painéis e conversas 401; webhook 403/503 (falta APP_SECRET); MD, lib, .env e internos 404.
+- Rodada final: N-17 (parser sem regex cúbica, limites), N-18 (textos de LGPD protegidos, aviso em mensagem própria), N-19 (senhas repetidas recusadas), N-20/N-22 (tetos e cache da IA, que continua desligada), N-24 (bloqueio de segredos no deploy), N-25 a N-27; BUG-21 a BUG-29 (tipo de atendimento no MD: entrega, retirada, agendamento ou solicitação); D1 a D7. Roteiro manual atualizado.
+- Pendências (Thiago): passo a passo fase 1 (Upstash, app Meta, variáveis + ADMIN_SENHA). Decisões: GLP×Meta, Vercel Pro, IA (chave e custo), advogado (privacidade, Anthropic como suboperador), retenção e limites, processo de aprovação de mudanças no MD (N-18).
+- Abertos (equipe, não bloqueiam o teste): N-7 em produção, N-21, N-23, resumo do admin por varredura, alerta ativo de bot inválido.

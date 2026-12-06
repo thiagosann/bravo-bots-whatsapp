@@ -30,7 +30,7 @@ Endereço-base: `https://bot-distribuidora-teste.vercel.app` (abaixo, só o fina
 
 | Passo | O que fazer | Resultado esperado |
 |---|---|---|
-| 8 | **A** manda "oi" ao número de teste | Saudação com o nome do negócio, aviso de privacidade (cadeado), botão "Ver produtos". Nada chega ao **B** |
+| 8 | **A** manda "oi" ao número de teste | Saudação com o nome do negócio e botão "Ver produtos"; logo depois, o aviso de privacidade numa **mensagem separada** (desde a v0.7.0). Nada chega ao **B** |
 | 9 | Recarregar o checklist (passo 6) | "Webhook já recebeu mensagem" vira ✅ com a hora de agora |
 | 10 | **A** faz um pedido: 2 produtos (usar "Adicionar outro"), endereço "Rua das Flores, 123, Centro", referência "casa azul", **Dinheiro**, troco "300", nome (Pode usar) | Resumo com os 2 produtos, endereço, pagamento, troco e total; botões Confirmar / Corrigir / Cancelar |
 | 11 | **A** toca Confirmar | "Pedido #N recebido! Previsão de entrega ..." **B** recebe o aviso do pedido (texto ou modelo) e o pedido aparece em `/painel/distribuidora-teste` (senha = `PAINEL_SENHA`) |
@@ -61,7 +61,7 @@ Endereço-base: `https://bot-distribuidora-teste.vercel.app` (abaixo, só o fina
 |---|---|---|
 | 27 | Equipe cria o bot (`npm run novo-bot`) e o cliente (`npm run novo-cliente -- <slug> --bot <id>`), commit, `npm test` verde e publica; você cola as 3 variáveis do cliente e publica de novo | `/admin/bots` mostra o bot novo sem erro; `/admin/clientes/<slug>` mostra só ❌ de webhook e privacidade |
 | 28 | Cliente com `ativo: true`; do celular cadastrado, "oi" no número novo | Conversa do bot novo, com o nome do cliente novo; o aviso vai só para a equipe desse cliente; nada aparece no painel do `distribuidora-teste` |
-| 29 | Conferir os textos de LGPD e do painel do bot novo | Se o bot **não tem entrega** (salão, orçamento), o aviso de privacidade ainda diz "Para entregar... endereço" e o painel mostra "Saiu para entrega": é o BUG-23/BUG-24 da seção 9.6, a equipe ajusta antes de ir para cliente real |
+| 29 | Conferir os textos de LGPD e do painel do bot novo | Se o bot **não tem entrega** (salão, orçamento: `atendimento: solicitacao` no MD), o aviso de privacidade fala em "dados do seu atendimento" e o painel não mostra "Saiu para entrega" (BUG-23/24 resolvidos na v0.7.0) |
 
 ## Como registrar
 
