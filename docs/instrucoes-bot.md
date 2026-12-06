@@ -33,7 +33,9 @@ bots/distribuidora/
 - O `npm test` falha se algum bot do repositório for inválido ou se um cliente apontar para bot inexistente: erro de
   formato aparece antes do deploy.
 - Deploy: `vercel.json` empacota `ramos/**` nas funções (`functions › includeFiles`); `.vercelignore` tira `ramos/_*/`.
-  O MD **não é servido** publicamente (só `public/` é estático): `/ramos/gas-agua/instrucoes.md` = 404, conferido no ar.
+  O MD **não é servido** publicamente (só `public/` é estático). Conferido no ar no deploy
+  `dpl_BeYriCyK58QAt3SQwAJW6zcmp2oQ` (06/12/2026): `/ramos/gas-agua/instrucoes.md`, `/ramos/`, `/ramos/_modelo/...`,
+  `/lib/instrucoes.js` = 404; `GET /api/webhook` = 403 (a função carregou os bots; sem a pasta `ramos/` daria 500).
 
 ## 3. Formato
 
