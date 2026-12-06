@@ -51,3 +51,14 @@
 - Resultado: 140 testes ok (conferido por mim). Deploy dpl_76N5BeLixdjYTLUuvJzxYXvCELHG no ar: webhook 403/503, /painel 404, slugs existente/inexistente 401 iguais, cabeçalhos de segurança presentes. Upstash estimado em ~395–435 mil comandos/mês no cenário de 30 conversas/dia (dentro do grátis, folga ~13%).
 - Passo a passo atualizado: PAINEL_SENHA com 20+ caracteres; teste do painel de conversas.
 - Pendências (Thiago): fase 1 do passo a passo; aprovar limites por contato (30/min, 300/dia, 5 pedidos/dia), retenção de 30 dias, apagamento adiado até a entrega (BUG-06), apelidos de produto, horário real. Abertos: N-4, N-5, N-7 (contato/link de privacidade), N-13, N-16; GLP×Meta.
+
+### 2026-12-06 17:44 — PEDIDO
+- O quê: master repassou a decisão do Thiago (substitui o pedido anterior sobre o documento da Muse): arquitetar, construir e pôr no ar em teste a plataforma de bots treináveis; parar só no que depende de ação manual dele.
+- Decisões dele:
+  1. Node × n8n: análise de viabilidade em decisoes.md; ponto de partida é Node.
+  2. Treinamento por bot em instrucoes.md, separado da config do cliente e do núcleo; IA opcional e desligada.
+  3. Painel admin tipo CRM (bots, clientes, atalhos, login de admin, só mostra se a variável existe).
+  4. Ecossistema pronto para só integrar o cliente (cadastro, escolha do bot, checklist, passo a passo).
+  5. 2º ramo depois.
+- Em andamento: arquiteto (análise do documento + Node×n8n), dev-bots (instruções em MD usadas pelo motor, etapas genéricas, IA opcional, registro de bots e clientes). Depois: tela admin/CRM, QA/segurança, passo a passo final.
+- Já feito: docs/visao-bot-unico.md salvo com a origem.
