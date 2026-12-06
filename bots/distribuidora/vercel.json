@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/*.js": { "includeFiles": "ramos/**" }
+  },
   "rewrites": [
     { "source": "/painel", "destination": "/api/painel" },
     { "source": "/painel/:slug", "destination": "/api/painel?c=:slug" },

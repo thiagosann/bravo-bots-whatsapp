@@ -7,7 +7,7 @@ import { linhasPedido, brl, pagNome, textoTroco } from "../lib/fluxo.js";
 import { lerEntradas, textoRecebido, enviar } from "../lib/wa.js";
 import { bancoOk, idConversa, naVercel } from "../lib/store.js";
 import { enviarAoContato, processarValor, TENTATIVAS } from "./webhook.js";
-import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
+import { mensagem } from "../lib/bots.js";
 import { somaDias } from "../lib/tempo.js";
 import { log } from "../lib/log.js";
 
@@ -159,9 +159,9 @@ async function getPainel(request) {
   const csrf = tokenCsrf(slug);
   const card = (p) => `<article class="p ${esc(p.status)}">
     <header><b>#${p.n}</b><span class="st">${ST[p.status] || esc(p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.dia && p.dia !== dia ? `<span class="st ag">📅 agendado para ${esc(dataBR(p.dia))}</span>` : p.diaPedido && p.diaPedido !== dia ? `<span class="st ag">📅 feito em ${esc(dataBR(p.diaPedido))}</span>` : ""}${p.apagarAposConcluir ? `<span class="st nao">🗑️ cliente pediu para apagar os dados: some ao concluir</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
-    <pre>${esc(linhasPedido(p, cfg))}</pre><div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(textoTroco(p.troco))}` : ""}</div>
+    <pre>${esc(linhasPedido(p, cfg))}</pre>${p.itens?.length || "pagamento" in p ? `<div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(textoTroco(p.troco))}` : ""}</div>` : ""}
     ${p.anonimizadoEm ? `<div class="anon">Dados pessoais apagados a pedido do cliente (LGPD)</div>` : `<div>👤 ${esc(p.nomeCliente)} · <a href="https://wa.me/${esc(p.telefone)}" target="_blank" rel="noopener">WhatsApp</a>${ctx.conversas && p.telefone ? ` · <a href="/painel/${slug}/conversas?id=${idConversa(p.telefone)}">Ver conversa</a>` : ""}</div>
-    <div>📍 ${esc(p.endereco || "(localização)")}${p.referencia ? ` · Ref.: ${esc(p.referencia)}` : ""}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener">mapa</a>` : ""}</div>`}
+    ${"endereco" in p || p.local ? `<div>📍 ${esc(p.endereco || "(localização)")}${p.referencia ? ` · Ref.: ${esc(p.referencia)}` : ""}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener">mapa</a>` : ""}</div>` : ""}`}
     <form method="post" action="/painel/${slug}"><input type="hidden" name="n" value="${p.n}"><input type="hidden" name="dia" value="${dia}"><input type="hidden" name="csrf" value="${csrf}">
       ${p.status === "novo" ? `<button name="status" value="saiu">Saiu para entrega</button>` : ""}
       ${p.status === "saiu" ? `<button name="status" value="entregue">Entregue</button>` : ""}
@@ -196,7 +196,7 @@ async function postPainel(request) {
   // avisa o cliente (só funciona dentro da janela de 24 h da Meta; falha só vai para o log)
   const chave = { saiu: "statusSaiu", entregue: "statusEntregue" }[novo];
   if (chave && p.telefone) {
-    const texto = preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { n: p.n, loja: cfg.nome });
+    const texto = mensagem(cfg, chave, { n: p.n });
     try { // quem pediu para apagar os dados não volta a ter histórico de conversa
       if (p.apagarAposConcluir) await enviar(ctx, p.telefone, { tipo: "texto", texto });
       else await enviarAoContato(ctx, p.telefone, { tipo: "texto", texto }, { garantirMeta: true });

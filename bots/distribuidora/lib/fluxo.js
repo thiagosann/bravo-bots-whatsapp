@@ -1,7 +1,12 @@
 // Roteiro genérico do atendimento. Função pura: recebe a sessão, a mensagem e a config do cliente e devolve
 // a nova sessão, as respostas e, quando confirmado, o pedido pronto. Nada aqui conhece um cliente específico.
+// O "treinamento" vem do bot do cliente (cfg.bot -> ramos/<id>/instrucoes.md): textos, ordem/ativação das etapas,
+// dados obrigatórios, validações e gatilhos de repasse. Etapas que o motor sabe: as do ramo de pedidos
+// (produto, qtd, mais, endereco, referencia, pagamento, troco, nome, confirmar) e as genéricas "g:<id>"
+// (pergunta de texto livre e escolha de opções). Etapas novas: docs/instrucoes-bot.md, "Acrescentar etapas".
 import crypto from "node:crypto";
 import { TEXTOS_PADRAO, preencher } from "./textos.js";
+import { botDe, botPorId, mensagem } from "./bots.js";
 import { situacao, aceitaAgendado, diasAteAbrir, textoHorario } from "./horario.js";
 import { relogio, hojeISO, somaDias } from "./tempo.js";
 
@@ -9,13 +14,17 @@ export const brl = (v) => "R$ " + Number(v || 0).toFixed(2).replace(".", ",");
 const norm = (s) => String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 // sem pontuação (comandos: "Apagar meus dados!" = "apagar meus dados")
 const semPont = (t) => t.replace(/[^\p{L}\p{N} ]/gu, " ").replace(/\s+/g, " ").trim();
-// N-8 / BUG-11: tamanho máximo do texto livre do cliente
-export const LIMITES_TEXTO = { endereco: 200, referencia: 120, nome: 60, troco: 20 };
 // centavos: evita 30.300000000000004 (BUG-14)
 const cent = (v) => Math.round(Number(v || 0) * 100) / 100;
 const txt = (texto) => ({ tipo: "texto", texto });
 const prod = (cfg, id) => cfg.produtos.find(p => p.id === id);
-const T = (cfg, chave, vars = {}) => preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { loja: cfg.nome, ...vars });
+const T = mensagem; // config do cliente > MD do bot > padrão do motor
+// N-8 / BUG-11: limites de texto livre e quantidade ("## Validações" do MD; padrão em lib/instrucoes.js)
+const lim = (cfg) => botDe(cfg).validacoes;
+const ativa = (cfg, etapa) => botDe(cfg).sequencia.includes(etapa);
+const genericas = (cfg) => botDe(cfg).etapas.filter(x => x.tipo);
+const etapaGen = (cfg, sessao) => genericas(cfg).find(x => x.sessao === sessao) || null;
+const primeiraEtapa = (cfg) => botDe(cfg).sequencia[0];
 
 export function novaSessao() { return { etapa: "inicio", itens: [], atualizado: Date.now() }; }
 
@@ -32,58 +41,78 @@ export function menuProdutos(cfg, saud, aviso = "") {
     ],
   };
 }
-const perguntaQtd = (p) => ({ tipo: "botoes", texto: `*${p.nome}* (${brl(p.preco)} cada).\nQuantos? Toque abaixo ou digite o número.`, botoes: [{ id: "q:1", titulo: "1" }, { id: "q:2", titulo: "2" }, { id: "q:3", titulo: "3" }] });
-const perguntaMais = (s, cfg) => ({ tipo: "botoes", texto: `Anotado:\n${linhasItens(s, cfg)}\n\nQuer mais algum produto?`, botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] });
+const perguntaQtd = (cfg, p) => ({ tipo: "botoes", texto: T(cfg, "perguntaQtd", { produto: p.nome, preco: brl(p.preco) }), botoes: [{ id: "q:1", titulo: "1" }, { id: "q:2", titulo: "2" }, { id: "q:3", titulo: "3" }] });
+const perguntaMais = (s, cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaMais", { itens: linhasItens(s, cfg) }), botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] });
 const perguntaEndereco = (cfg) => txt(T(cfg, "perguntaEndereco") + (cfg.entrega?.area ? `\nAtendemos: ${cfg.entrega.area}.` : ""));
-const perguntaRef = () => ({ tipo: "botoes", texto: "Tem um ponto de referência? (ex.: casa azul, perto da escola). Escreva ou toque em Pular.", botoes: [{ id: "ref:pular", titulo: "Pular" }] });
-const perguntaPag = (s, cfg) => ({ tipo: "botoes", texto: `Total: *${brl(total(s, cfg))}*${taxaDe(s, cfg) ? ` (com entrega de ${brl(taxaDe(s, cfg))})` : ""}.\nComo vai pagar?`, botoes: cfg.pagamentos.map(p => ({ id: "pag:" + p.id, titulo: p.nome })) });
-const perguntaTroco = () => ({ tipo: "botoes", texto: "Precisa de troco? Escreva para quanto (ex.: 200) ou toque em Não preciso.", botoes: [{ id: "troco:nao", titulo: "Não preciso" }] });
-const perguntaNome = (nome) => nome
-  ? { tipo: "botoes", texto: `Para quem é a entrega? Posso usar o nome *${nome}*? Ou escreva outro nome.`, botoes: [{ id: "nome:ok", titulo: "Pode usar" }] }
-  : txt("Para quem é a entrega? Escreva o nome de quem vai receber.");
+const perguntaRef = (cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaReferencia"), botoes: [{ id: "ref:pular", titulo: "Pular" }] });
+const perguntaPag = (s, cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaPagamento", { total: brl(total(s, cfg)), entrega: taxaDe(s, cfg) ? ` (com entrega de ${brl(taxaDe(s, cfg))})` : "" }), botoes: cfg.pagamentos.map(p => ({ id: "pag:" + p.id, titulo: p.nome })) });
+const perguntaTroco = (cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaTroco"), botoes: [{ id: "troco:nao", titulo: "Não preciso" }] });
+const perguntaNome = (cfg, nome) => nome
+  ? { tipo: "botoes", texto: T(cfg, "perguntaNomePerfil", { nome }), botoes: [{ id: "nome:ok", titulo: "Pode usar" }] }
+  : txt(T(cfg, "perguntaNome"));
+// Etapas genéricas do MD: escolha (até 3 opções = botões; 4 a 10 = lista) e pergunta de texto livre
+function perguntaGen(cfg, g) {
+  const texto = preencher(g.pergunta, { loja: cfg.nome });
+  if (g.tipo !== "escolha") return txt(texto);
+  const ops = g.opcoes.map((o, i) => ({ id: `esc:${g.id}:${i}`, titulo: o }));
+  return ops.length <= 3 ? { tipo: "botoes", texto, botoes: ops }
+    : { tipo: "lista", botao: "Ver opções", texto, secoes: [{ titulo: g.rotulo.slice(0, 24), itens: ops }] };
+}
 
 const taxa = (cfg) => cent(cfg.entrega?.taxa || 0);
 // BUG-08: o pedido gravado guarda nome e preço de cada item (e a taxa); a sessão usa a config atual.
 const precoItem = (cfg, i) => (i.preco != null ? Number(i.preco) : prod(cfg, i.id)?.preco || 0);
 const nomeItem = (cfg, i) => i.nome || prod(cfg, i.id)?.nome || i.id;
 const taxaDe = (s, cfg) => (s.taxa != null ? Number(s.taxa) : s.itens?.length ? taxa(cfg) : 0);
-export function linhasItens(s, cfg) { return s.itens.map(i => `• ${i.qtd}x ${nomeItem(cfg, i)} — ${brl(i.qtd * precoItem(cfg, i))}`).join("\n"); }
+export function linhasItens(s, cfg) { return (s.itens || []).map(i => `• ${i.qtd}x ${nomeItem(cfg, i)} — ${brl(i.qtd * precoItem(cfg, i))}`).join("\n"); }
 // BUG-09: linha da taxa de entrega (vazia quando não há taxa)
 export const linhaTaxa = (s, cfg) => (taxaDe(s, cfg) > 0 ? `• Entrega — ${brl(taxaDe(s, cfg))}` : "");
-export const linhasPedido = (s, cfg) => [linhasItens(s, cfg), linhaTaxa(s, cfg)].filter(Boolean).join("\n");
-export const subtotal = (s, cfg) => cent(s.itens.reduce((t, i) => t + i.qtd * precoItem(cfg, i), 0));
+// respostas das etapas genéricas gravadas no pedido ([{id, rotulo, valor}])
+export const linhasRespostas = (p) => (Array.isArray(p.respostas) ? p.respostas.map(r => `• ${r.rotulo}: ${r.valor}`).join("\n") : "");
+export const linhasPedido = (s, cfg) => [linhasItens(s, cfg), linhaTaxa(s, cfg), linhasRespostas(s)].filter(Boolean).join("\n");
+export const subtotal = (s, cfg) => cent((s.itens || []).reduce((t, i) => t + i.qtd * precoItem(cfg, i), 0));
 export function total(s, cfg) { return cent(subtotal(s, cfg) + taxaDe(s, cfg)); }
 // troco gravado como número (BUG-14); pedidos antigos têm texto
 export const textoTroco = (t) => (typeof t === "number" ? brl(t) : String(t || ""));
-export const pagNome = (cfg, id) => cfg.pagamentos.find(p => p.id === id)?.nome || id || "";
-const pedeTroco = (cfg, id) => !!cfg.pagamentos.find(p => p.id === id)?.troco;
+export const pagNome = (cfg, id) => (cfg.pagamentos || []).find(p => p.id === id)?.nome || id || "";
+const pedeTroco = (cfg, id) => !!(cfg.pagamentos || []).find(p => p.id === id)?.troco;
+// a etapa de troco só existe se o MD a ativou
+const usaTroco = (cfg, id) => ativa(cfg, "troco") && pedeTroco(cfg, id);
 const mapa = (l) => l && l.lat != null ? `https://maps.google.com/?q=${l.lat},${l.lng}` : "";
 
 export function resumo(s, cfg) {
-  const montar = (itens) => [
-    "*Confira o pedido:*", itens, `*Total: ${brl(total(s, cfg))}*`, "",
-    `📍 ${s.endereco || "(localização enviada)"}${s.referencia ? `\nReferência: ${s.referencia}` : ""}`,
-    `💳 ${pagNome(cfg, s.pagamento)}${pedeTroco(cfg, s.pagamento) ? (s.troco ? ` · troco para ${textoTroco(s.troco)}` : " · sem troco") : ""}`,
-    `👤 ${s.nomeCliente}`,
-  ].join("\n");
+  const b = botDe(cfg);
+  const montar = (itens, corte = 0) => {
+    const L = [T(cfg, "tituloResumo")];
+    if (b.temPedido) L.push(itens, `*Total: ${brl(total(s, cfg))}*`, ""); else L.push("");
+    if (ativa(cfg, "endereco")) L.push(`📍 ${s.endereco || "(localização enviada)"}${s.referencia ? `\nReferência: ${s.referencia}` : ""}`);
+    if (ativa(cfg, "pagamento")) L.push(`💳 ${pagNome(cfg, s.pagamento)}${usaTroco(cfg, s.pagamento) ? (s.troco ? ` · troco para ${textoTroco(s.troco)}` : " · sem troco") : ""}`);
+    for (const g of genericas(cfg)) { const v = String(s.respostas?.[g.id] ?? ""); L.push(`📝 ${g.rotulo}: ${corte && v.length > corte ? v.slice(0, corte) + "…" : v}`); }
+    if (ativa(cfg, "nome")) L.push(`👤 ${s.nomeCliente}`);
+    return L.join("\n");
+  };
   const r = montar(linhasPedido(s, cfg));
   // BUG-11: o corpo dos botões tem 1024 caracteres; se passar, resume os itens (pagamento e nome sempre aparecem)
   if (r.length <= 1024) return r;
-  const n = s.itens.reduce((t, i) => t + i.qtd, 0);
-  return montar([`• ${n} itens de ${s.itens.length} produtos — ${brl(subtotal(s, cfg))}`, linhaTaxa(s, cfg)].filter(Boolean).join("\n"));
+  const n = (s.itens || []).reduce((t, i) => t + i.qtd, 0);
+  const curto = [`• ${n} itens de ${(s.itens || []).length} produtos — ${brl(subtotal(s, cfg))}`, linhaTaxa(s, cfg)].filter(Boolean).join("\n");
+  const r2 = montar(curto);
+  return r2.length <= 1024 ? r2 : montar(curto, 60); // respostas longas das perguntas genéricas: encurta
 }
 const perguntaConfirmar = (s, cfg) => ({ tipo: "botoes", texto: resumo(s, cfg), botoes: [{ id: "ok", titulo: "Confirmar" }, { id: "corrigir", titulo: "Corrigir" }, { id: "cancelar", titulo: "Cancelar" }] });
 
 // Texto que vai para a equipe do cliente (WhatsApp)
 export function textoEquipe(p, cfg) {
+  // solicitação de um ramo sem produtos/endereço/pagamento: só as linhas que existem no pedido
   return [
-    `🛵 *NOVO PEDIDO #${p.n}*`, p.agendado ? `⏰ *AGENDADO*: entregar a partir das ${p.agendado}` : "", linhasPedido(p, cfg), `*Total: ${brl(p.total)}*`, "",
+    T(cfg, "equipeTitulo", { n: p.n }), p.agendado ? `⏰ *AGENDADO*: entregar a partir das ${p.agendado}` : "", linhasPedido(p, cfg), p.itens?.length ? `*Total: ${brl(p.total)}*` : "", "",
     `👤 ${p.nomeCliente} · wa.me/${p.telefone}`,
-    `📍 ${p.endereco || "(localização)"}${p.referencia ? ` · Ref.: ${p.referencia}` : ""}`,
+    "endereco" in p || p.local ? `📍 ${p.endereco || "(localização)"}${p.referencia ? ` · Ref.: ${p.referencia}` : ""}` : "",
     p.mapa ? `🗺️ ${p.mapa}` : "",
-    `💳 ${pagNome(cfg, p.pagamento)}${pedeTroco(cfg, p.pagamento) ? (p.troco ? ` · levar troco para ${textoTroco(p.troco)}` : " · sem troco") : ""}`,
+    "pagamento" in p ? `💳 ${pagNome(cfg, p.pagamento)}${pedeTroco(cfg, p.pagamento) ? (p.troco ? ` · levar troco para ${textoTroco(p.troco)}` : " · sem troco") : ""}` : "",
   ].filter(Boolean).join("\n");
 }
+
 
 export const NAO_ENTENDI = TEXTOS_PADRAO.naoEntendi;
 const varsHorario = (h) => ({ quando: h.quando, hora: h.hora, sufixo: h.quando && h.quando !== "hoje" ? ` (${h.quando})` : "" });
@@ -93,17 +122,28 @@ export const textoAgendado = (h) => `${h.hora}${varsHorario(h).sufixo}`;
 function perguntaDaEtapa(s, e, cfg) {
   switch (s.etapa) {
     case "produto": return menuProdutos(cfg, false);
-    case "qtd": return prod(cfg, s.atual) ? perguntaQtd(prod(cfg, s.atual)) : menuProdutos(cfg, false);
+    case "qtd": return prod(cfg, s.atual) ? perguntaQtd(cfg, prod(cfg, s.atual)) : menuProdutos(cfg, false);
     case "mais": return perguntaMais(s, cfg);
     case "endereco": return perguntaEndereco(cfg);
-    case "referencia": return perguntaRef();
+    case "referencia": return perguntaRef(cfg);
     case "pagamento": return perguntaPag(s, cfg);
-    case "troco": return perguntaTroco();
-    case "nome": return perguntaNome(e.nome);
+    case "troco": return perguntaTroco(cfg);
+    case "nome": return perguntaNome(cfg, e.nome);
     case "confirmar": return perguntaConfirmar(s, cfg);
-    case "corrigir": return perguntaCorrigir();
-    default: return null;
+    case "corrigir": return perguntaCorrigir(cfg);
+    default: { const g = etapaGen(cfg, s.etapa); return g ? perguntaGen(cfg, g) : null; }
   }
+}
+// Primeira pergunta do roteiro (começo de conversa): saudação + aviso (fechado/devolvido) + pergunta da 1ª etapa.
+function primeiraPergunta(cfg, e, saud, aviso = "") {
+  const etapa = primeiraEtapa(cfg);
+  if (etapa === "produto") return menuProdutos(cfg, saud, aviso);
+  const p = perguntaDaEtapa({ ...novaSessao(), etapa }, e, cfg);
+  return { ...p, texto: `${saud ? T(cfg, "saudacao") + "\n" : ""}${aviso ? aviso + "\n\n" : ""}${p.texto}` };
+}
+/** Volta ao começo do roteiro (painel "Devolver ao robô"): sessão nova e a pergunta da 1ª etapa com o aviso. */
+export function recomecar(cfg, aviso = "") {
+  return { sessao: { ...novaSessao(), etapa: primeiraEtapa(cfg) }, mensagem: primeiraPergunta(cfg, {}, false, aviso) };
 }
 
 // BUG-05: sem pontuação; verbo de apagar + "dados/conta/cadastro" (ou "LGPD") em frase curta
@@ -128,9 +168,18 @@ function comAviso(respostas, aviso) {
   return [{ tipo: "texto", texto: aviso }, ...respostas];
 }
 
-const RE_ATENDENTE = /^(quero )?(falar com )?(o |a |um |uma )?(atendente|humano|pessoa)$/;
+// Repasse para humano: palavras e frases do MD ("## Repasse para humano"). Padrão do motor: atendente, humano, pessoa.
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const reRepasse = new WeakMap();
+function pedeHumano(cfg, t, tp) {
+  const b = botDe(cfg);
+  if (!reRepasse.has(b)) reRepasse.set(b, b.repasse.palavras.length ? new RegExp(`^(quero )?(falar com )?(o |a |um |uma )?(${b.repasse.palavras.map(escRe).join("|")})$`) : null);
+  const re = reRepasse.get(b);
+  return !!(re && re.test(t)) || b.repasse.frases.includes(t) || b.repasse.frases.includes(tp);
+}
 const RE_CANCELAR = /^(eu )?(quero |pode |por favor |pfv )?(cancela|cancelar|cancele|cancelo|cancelamento)( (o |meu |esse |este |do )?pedido)?( por favor)?$/;
 const RE_VOLTAR = /^(voltar|volta|volte|anterior|etapa anterior)$/;
+const RE_MENU = /^(menu|inicio|recomecar|novo pedido)$/;
 const MAIS_SIM = new Set([...SIM, "adicionar outro", "adicionar", "mais", "outro", "quero mais"]);
 const MAIS_NAO = new Set([...NAO, "nao, continuar", "continuar", "so isso", "e so isso", "nada", "nao quero mais", "finalizar"]);
 const SEM_REF = new Set([...NAO, "nenhuma", "nenhum", "sem", "sem referencia", "nao tem", "nao ha", "pular", "-", "nada"]);
@@ -141,7 +190,7 @@ const SAUDACAO = /^(oi|ola|opa|eai|e ai|bom dia|boa tarde|boa noite|tudo bem|tud
 const RE_HORARIO = /^(qual (e )?o )?horarios?( de (funcionamento|atendimento|entrega))?$|^que horas (voces )?(abre|abrem|fecha|fecham)$|^(esta|ta|estao|tao|voces estao) abert[oa]s?$/;
 const RE_AJUDA = /^(ajuda|help|socorro|como funciona|comandos|opcoes)$/;
 const RE_STATUS = /^(cade|kd|onde (esta|ta|anda)|qual (e )?o status d[oe]|status d[oe]|como (esta|ta)) (o )?(meu )?(pedido|entrega)$|^(status|meu pedido|status do pedido|cade meu pedido|cade o pedido)$/;
-export const textoAjuda = "ℹ️ Você pode escrever a qualquer momento: *menu* (recomeçar), *voltar*, *cancelar*, *atendente*, *horário*, *cadê meu pedido* e *apagar meus dados*.";
+export const textoAjuda = TEXTOS_PADRAO.ajuda;
 
 // Produto pelo texto: nome exato/id, ou nome que contém o texto (3+ letras ou só números), ou apelido da config
 function acharProdutos(cfg, t) {
@@ -153,19 +202,24 @@ function acharProdutos(cfg, t) {
   const porNome = cfg.produtos.filter(p => norm(p.nome).includes(t) || (p.apelidos || []).some(a => norm(a).includes(t)));
   if (porNome.length) return porNome;
   // "quero um botijão de gás": a frase contém um apelido inteiro
-  return cfg.produtos.filter(p => (p.apelidos || []).some(a => norm(a).length >= 3 && new RegExp(`\\b${norm(a).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(t)));
+  return cfg.produtos.filter(p => (p.apelidos || []).some(a => norm(a).length >= 3 && new RegExp(`\\b${escRe(norm(a))}\\b`).test(t)));
 }
-const escolherEntre = (lista, t) => ({
-  tipo: "lista", botao: "Ver opções", texto: `Temos mais de uma opção para *${t}*. Qual você quer?`,
+const escolherEntre = (cfg, lista, t) => ({
+  tipo: "lista", botao: "Ver opções", texto: T(cfg, "produtoAmbiguo", { texto: t }),
   secoes: [{ titulo: "Opções", itens: lista.slice(0, MAX_PRODUTOS_LISTA).map(p => ({ id: "prod:" + p.id, titulo: p.nome.slice(0, 24), desc: brl(p.preco) })) },
     { titulo: "Atendimento", itens: [{ id: "atend", titulo: "Falar com atendente", desc: "Uma pessoa responde você" }] }],
 });
-const perguntaCorrigir = () => ({
-  tipo: "lista", botao: "Corrigir", texto: "O que você quer corrigir? O resto do pedido fica como está.",
-  secoes: [{ titulo: "Corrigir", itens: [
-    { id: "cor:itens", titulo: "Produtos", desc: "Escolher os produtos de novo" }, { id: "cor:endereco", titulo: "Endereço", desc: "Endereço e referência" },
-    { id: "cor:pagamento", titulo: "Pagamento", desc: "Forma de pagamento e troco" }, { id: "cor:nome", titulo: "Nome", desc: "Quem vai receber" }] }],
-});
+// "Corrigir": um item por parte do pedido que o MD ativou (produtos, endereço, pagamento, nome e cada pergunta genérica)
+function opcoesCorrigir(cfg) {
+  const o = [];
+  if (ativa(cfg, "produto")) o.push({ id: "cor:itens", titulo: "Produtos", desc: "Escolher os produtos de novo" });
+  if (ativa(cfg, "endereco")) o.push({ id: "cor:endereco", titulo: "Endereço", desc: ativa(cfg, "referencia") ? "Endereço e referência" : "Endereço de entrega" });
+  if (ativa(cfg, "pagamento")) o.push({ id: "cor:pagamento", titulo: "Pagamento", desc: ativa(cfg, "troco") ? "Forma de pagamento e troco" : "Forma de pagamento" });
+  if (ativa(cfg, "nome")) o.push({ id: "cor:nome", titulo: "Nome", desc: "Quem vai receber" });
+  for (const g of genericas(cfg)) o.push({ id: "cor:" + g.sessao, titulo: g.rotulo.slice(0, 24), desc: "Responder de novo" });
+  return o.slice(0, 10);
+}
+const perguntaCorrigir = (cfg) => ({ tipo: "lista", botao: "Corrigir", texto: T(cfg, "corrigirPergunta"), secoes: [{ titulo: "Corrigir", itens: opcoesCorrigir(cfg) }] });
 // BUG-14: "1.000" = mil; "1.000,50"; "300,00"; "R$ 250"; "troco p/ 300". Devolve número em centavos ou NaN.
 export function valorTroco(t) {
   const m = String(t).replace(/r\$|reais|real/g, " ").match(/\d[\d.,]*/);
@@ -176,30 +230,64 @@ export function valorTroco(t) {
   if (/^\d+([.,]\d{1,2})?$/.test(v)) return cent(Number(v.replace(",", ".")));
   return NaN;
 }
-const INICIO_CORRECAO = { itens: "produto", endereco: "endereco", pagamento: "pagamento", nome: "nome" };
-const CORRECAO_DA_ETAPA = { produto: "itens", qtd: "itens", mais: "itens", endereco: "endereco", referencia: "endereco", pagamento: "pagamento", troco: "pagamento", nome: "nome" };
+// Partes do pedido para o "Corrigir": cada etapa pertence a um bloco; genéricas são o próprio bloco
+const BLOCO = { produto: "itens", qtd: "itens", mais: "itens", endereco: "endereco", referencia: "endereco", pagamento: "pagamento", troco: "pagamento", nome: "nome" };
+const bloco = (etapa) => BLOCO[etapa] || etapa;
+const inicioDoBloco = (b) => (b === "itens" ? "produto" : b);
 
 /**
  * BUG-01/BUG-02: validação central. Antes de mostrar o resumo e antes de criar o pedido.
+ * Confere os "## Dados obrigatórios" do MD, na ordem da Triagem.
  * Devolve null (tudo certo) ou {etapa, motivo}: a primeira parte que falta ou não vale mais.
  */
 export function pendencia(s, cfg) {
-  if (!s?.itens?.length || s.itens.some(i => !prod(cfg, i.id) || !(i.qtd >= 1 && i.qtd <= 20))) return { etapa: "produto", motivo: "Falta escolher os produtos do pedido." };
-  const temLocal = !!(s.local && s.local.lat != null && s.local.lng != null);
-  if (!temLocal && String(s.endereco || "").trim().length < 8) return { etapa: "endereco", motivo: "Falta o endereço de entrega." };
-  if (!cfg.pagamentos.some(p => p.id === s.pagamento)) return { etapa: "pagamento", motivo: "Falta a forma de pagamento." };
-  if (pedeTroco(cfg, s.pagamento)) {
-    if (s.troco === undefined || s.troco === null) return { etapa: "troco", motivo: "Falta dizer se precisa de troco." };
-    if (s.troco !== "" && !(Number(s.troco) > total(s, cfg))) return { etapa: "troco", motivo: `O total agora é *${brl(total(s, cfg))}*, então o troco para ${textoTroco(s.troco)} não serve mais.` };
+  const v = lim(cfg);
+  for (const d of botDe(cfg).dados) {
+    if (d.dado === "produtos") {
+      if (!s?.itens?.length || s.itens.some(i => !prod(cfg, i.id) || !(i.qtd >= 1 && i.qtd <= v["quantidade.max"]))) return { etapa: "produto", motivo: d.motivo };
+    } else if (d.dado === "endereco") {
+      const temLocal = !!(s.local && s.local.lat != null && s.local.lng != null);
+      if (!temLocal && String(s.endereco || "").trim().length < v["endereco.min"]) return { etapa: "endereco", motivo: d.motivo };
+    } else if (d.dado === "pagamento") {
+      if (!cfg.pagamentos.some(p => p.id === s.pagamento)) return { etapa: "pagamento", motivo: d.motivo };
+      if (usaTroco(cfg, s.pagamento)) {
+        if (s.troco === undefined || s.troco === null) return { etapa: "troco", motivo: T(cfg, "faltaTroco") };
+        if (s.troco !== "" && !(Number(s.troco) > total(s, cfg))) return { etapa: "troco", motivo: T(cfg, "trocoNaoServe", { total: brl(total(s, cfg)), troco: textoTroco(s.troco) }) };
+      }
+    } else if (d.dado === "nome") {
+      const nome = String(s.nomeCliente || "").trim();
+      if (nome.length < v["nome.min"] || nome.length > v["nome.max"]) return { etapa: "nome", motivo: d.motivo };
+    } else if (String(s?.respostas?.[d.dado] ?? "").trim() === "") return { etapa: d.etapa, motivo: d.motivo };
   }
-  const nome = String(s.nomeCliente || "").trim();
-  if (nome.length < 2 || nome.length > LIMITES_TEXTO.nome) return { etapa: "nome", motivo: "Falta o nome de quem vai receber." };
   return null;
+}
+
+// Itens que a IA (lib/ia.js) extraiu, conferidos contra o catálogo do cliente. Vazio = a IA não ajudou.
+function itensDaIA(cfg, e) {
+  const max = lim(cfg)["quantidade.max"];
+  return (e.ia?.itens || []).filter(i => prod(cfg, i.id) && Number.isInteger(i.qtd) && i.qtd >= 1 && i.qtd <= max).map(i => ({ id: i.id, qtd: i.qtd }));
+}
+const juntarItens = (itens, novos) => [...itens.filter(i => !novos.some(n => n.id === i.id)), ...novos];
+
+/**
+ * A mensagem pode ir para a IA? Só texto livre na escolha de produto que o roteiro sozinho não resolve
+ * (nenhum ou mais de um produto achado), sem comando, sem cumprimento curto. Quem liga a IA é o webhook (lib/ia.js).
+ */
+export function precisaIA(s, e, cfg) {
+  const b = botPorId(cfg.bot);
+  if (!b?.temPedido || e.escolha || e.local || !e.texto) return false;
+  const t = norm(e.texto), tp = semPont(t);
+  if (!/\p{L}/u.test(tp) || tp.length < 3 || tp.length > 300) return false;
+  const etapa = !s || ["fim", "inicio"].includes(s.etapa) ? b.sequencia[0] : s.etapa;
+  if (etapa !== "produto") return false;
+  if (SAUDACAO.test(tp) && tp.split(" ").length <= 3) return false;
+  if (querApagar(tp) || pedeHumano(cfg, t, tp) || RE_MENU.test(t) || RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || RE_STATUS.test(tp) || RE_CANCELAR.test(t) || RE_VOLTAR.test(t)) return false;
+  return acharProdutos(cfg, t).length !== 1;
 }
 
 /**
  * @param s sessão atual (ou null)
- * @param e entrada {de, nome, tipo, texto, escolha, local, novoContato?, expirou?, agora?}
+ * @param e entrada {de, nome, tipo, texto, escolha, local, novoContato?, expirou?, agora?, ia?}
  * @param cfg config do cliente (clientes/<slug>/config.js)
  * @returns {sessao, respostas:[], pedido?, chave?, avisarAtendente?, encerrar?, apagarDados?, fechado?, consultarStatus?}
  */
@@ -213,28 +301,46 @@ function passoBase(s, e, cfg) {
   const out = (sessao, respostas, extra = {}) => ({ sessao: { ...sessao, atualizado: Date.now() }, respostas, ...extra });
   const menu = (saud) => menuProdutos(cfg, saud);
   const agora = e.agora || relogio.agora();
+  const v = lim(cfg);
   const expirou = !s && e.expirou ? [txt(T(cfg, "expirou"))] : [];
-  // começo de conversa (saudação + produtos). Fechado: avisa quando abre; sem pedido agendado, não abre sessão
+  const humano = (ns) => out({ ...ns, etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
+  // começo de conversa (saudação + 1ª pergunta). Fechado: avisa quando abre; sem pedido agendado, não abre sessão
   // (e a sessão antiga, se houver, é apagada: `fechado` = webhook apaga, BUG-17).
   const comeco = (antes = []) => {
     const h = situacao(cfg, agora);
-    if (h.aberto) return out({ ...novaSessao(), etapa: "produto" }, [...expirou, ...antes, menu(true)]);
-    if (!aceitaAgendado(cfg)) return { sessao: null, respostas: [...expirou, ...antes, txt(T(cfg, "fechadoSemPedido", varsHorario(h)))], fechado: true };
-    return out({ ...novaSessao(), etapa: "produto" }, [...expirou, ...antes, menuProdutos(cfg, true, T(cfg, "fechadoAgendado", varsHorario(h)))]);
+    if (!h.aberto && !aceitaAgendado(cfg)) return { sessao: null, respostas: [...expirou, ...antes, txt(T(cfg, "fechadoSemPedido", varsHorario(h)))], fechado: true };
+    const aviso = h.aberto ? "" : T(cfg, "fechadoAgendado", varsHorario(h));
+    const ns = { ...novaSessao(), etapa: primeiraEtapa(cfg) };
+    const daIA = ns.etapa === "produto" ? itensDaIA(cfg, e) : [];
+    if (daIA.length) { // IA: "quero 2 botijões" já na 1ª mensagem: anota e segue o roteiro (que confirma tudo)
+      const r = avancar({ ...ns, itens: daIA }, ativa(cfg, "qtd") ? "qtd" : "produto");
+      r.respostas = r.respostas.map((m, i) => i ? m : { ...m, texto: `${T(cfg, "saudacao")}\n${aviso ? aviso + "\n\n" : ""}${m.texto}` });
+      r.respostas = [...expirou, ...antes, ...r.respostas];
+      return r;
+    }
+    return out(ns, [...expirou, ...antes, primeiraPergunta(cfg, e, true, aviso)]);
   };
   // chegou ao resumo (no fluxo normal ou depois de corrigir um item). BUG-01: só com tudo válido; senão vai à parte que falta.
   const irConfirmar = (ns) => {
     const f = pendencia(ns, cfg);
     if (f) {
-      const corr = CORRECAO_DA_ETAPA[f.etapa];
-      const fs = { ...ns, etapa: f.etapa, corrigindo: corr, atual: null, ...(f.etapa === "troco" ? { troco: undefined } : {}) };
+      const fs = { ...ns, etapa: f.etapa, corrigindo: bloco(f.etapa), atual: null, ...(f.etapa === "troco" ? { troco: undefined } : {}) };
       return out(fs, [txt(f.motivo), perguntaDaEtapa(fs, e, cfg)]);
     }
     const { itensAntes, ...limpa } = ns;
     const ok = { ...limpa, etapa: "confirmar", corrigindo: false, chave: crypto.randomUUID() };
     return out(ok, [perguntaConfirmar(ok, cfg)]);
   };
-  const irNome = (ns) => ns.corrigindo ? irConfirmar(ns) : out({ ...ns, etapa: "nome" }, [perguntaNome(e.nome)]);
+  // próxima etapa ativa do roteiro (troco só se a forma de pagamento pede). Corrigindo: ao sair do bloco, volta ao resumo.
+  function avancar(ns, de) {
+    const seq = botDe(cfg).sequencia;
+    let i = seq.indexOf(de) + 1;
+    while (seq[i] === "troco" && !usaTroco(cfg, ns.pagamento)) i++;
+    const n = seq[i] || "confirmar";
+    if (n === "confirmar" || (ns.corrigindo && bloco(n) !== ns.corrigindo)) return irConfirmar(ns);
+    const fs = { ...ns, ...(n === "troco" ? { troco: undefined } : {}), etapa: n };
+    return out(fs, [perguntaDaEtapa(fs, e, cfg)]);
+  }
 
   // Mensagem sem conteúdo útil: áudio, imagem, vídeo, documento, figurinha, contato, reação, emoji solto,
   // tipo não suportado. Localização só vale na etapa de endereço.
@@ -242,9 +348,9 @@ function passoBase(s, e, cfg) {
   if (!temConteudo) {
     if (s?.etapa === "humano") return { sessao: s, respostas: [] };       // silêncio com o atendente
     const pergunta = s && perguntaDaEtapa(s, e, cfg);
-    if (pergunta) return { sessao: s, respostas: [txt(NAO_ENTENDI), pergunta] }; // sessão não muda
+    if (pergunta) return { sessao: s, respostas: [txt(T(cfg, "naoEntendi")), pergunta] }; // sessão não muda
     if (e.tipo === "reaction") return { sessao: s, respostas: [] };       // 👍 depois do pedido: ignora
-    return comeco([txt(NAO_ENTENDI)]);
+    return comeco([txt(T(cfg, "naoEntendi"))]);
   }
 
   // comandos que valem em qualquer etapa
@@ -264,20 +370,20 @@ function passoBase(s, e, cfg) {
       return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "apagarDesistiu"))]);
     }
   }
-  if (esc === "atend" || RE_ATENDENTE.test(t)) return out({ ...(s || novaSessao()), etapa: "humano" }, [txt(T(cfg, "atendente"))], { avisarAtendente: true });
-  if (["menu", "inicio", "recomecar", "novo pedido"].includes(t)) return comeco();
+  if (esc === "atend" || pedeHumano(cfg, t, tp) || e.ia?.intencao === "atendente") return humano(s || novaSessao());
+  if (RE_MENU.test(t)) return comeco();
   // BUG-13: horário, ajuda e "cadê meu pedido" respondem e repetem a pergunta da etapa (a sessão não muda)
   if (s?.etapa !== "humano" && !esc && (RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || RE_STATUS.test(tp))) {
     const p = s && perguntaDaEtapa(s, e, cfg);
     if (RE_STATUS.test(tp)) return { sessao: s, respostas: p ? [p] : [], consultarStatus: true };
-    const info = txt(RE_HORARIO.test(tp) ? textoHorario(cfg, agora) : textoAjuda);
+    const info = txt(RE_HORARIO.test(tp) ? textoHorario(cfg, agora) : T(cfg, "ajuda"));
     return p ? { sessao: s, respostas: [info, p] } : { ...comeco([info]) };
   }
   if (!s) return comeco();
   if (esc === "cancelar" || RE_CANCELAR.test(t)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
   if (RE_VOLTAR.test(t) && s.etapa !== "humano") {
     if (s.etapa === "corrigir") return irConfirmar(s); // volta ao resumo (validado)
-    const v = voltar(s, e, cfg); if (v) return out(v.sessao, [v.pergunta]);
+    const vv = voltar(s, e, cfg); if (vv) return out(vv.sessao, [vv.pergunta]);
   }
 
   switch (s.etapa) {
@@ -285,82 +391,80 @@ function passoBase(s, e, cfg) {
     case "fim": case "inicio": return comeco();
 
     case "produto": {
+      const daIA = itensDaIA(cfg, e);
+      if (daIA.length) return avancar({ ...s, itens: juntarItens(s.itens, daIA), atual: null }, ativa(cfg, "qtd") ? "qtd" : "produto");
       let id = esc.startsWith("prod:") ? esc.slice(5) : "";
       if (!id) {
         if (/^\d+$/.test(tp)) return out(s, [menuProdutos(cfg, false, T(cfg, "numeroNoProduto"))]); // BUG-12
         const achados = acharProdutos(cfg, t);
-        if (achados.length > 1) return out(s, [escolherEntre(achados, String(e.texto || "").trim().slice(0, 40))]);
+        if (achados.length > 1) return out(s, [escolherEntre(cfg, achados, String(e.texto || "").trim().slice(0, 40))]);
         id = achados[0]?.id;
         if (!id && !SAUDACAO.test(tp)) return out(s, [menuProdutos(cfg, false, T(cfg, "produtoNaoAchado", { texto: String(e.texto || "").trim().slice(0, 40) }))]);
       }
       if (!prod(cfg, id)) return out(s, [menu(false)]);
-      return out({ ...s, etapa: "qtd", atual: id }, [perguntaQtd(prod(cfg, id))]);
+      // sem a etapa "quantidade" no MD: 1 unidade
+      if (!ativa(cfg, "qtd")) return avancar({ ...s, itens: juntarItens(s.itens, [{ id, qtd: 1 }]), atual: null }, "produto");
+      return out({ ...s, etapa: "qtd", atual: id }, [perguntaQtd(cfg, prod(cfg, id))]);
     }
     case "qtd": {
-      if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, atual: esc.slice(5) }, [perguntaQtd(prod(cfg, esc.slice(5)))]); // BUG-19: trocou de produto
+      if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, atual: esc.slice(5) }, [perguntaQtd(cfg, prod(cfg, esc.slice(5)))]); // BUG-19: trocou de produto
       if (!prod(cfg, s.atual)) return out({ ...s, etapa: "produto" }, [menu(false)]);
       const n = esc.startsWith("q:") ? Number(esc.slice(2)) : /^\d+$/.test(tp) ? parseInt(tp, 10) : parseInt(t, 10);
-      if (!(n >= 1 && n <= 20)) return out(s, [txt("Me diga a quantidade em número, de 1 a 20."), perguntaQtd(prod(cfg, s.atual))]);
-      const itens = [...s.itens.filter(i => i.id !== s.atual), { id: s.atual, qtd: n }];
-      const ns = { ...s, itens, atual: null, etapa: "mais" };
-      return out(ns, [perguntaMais(ns, cfg)]);
+      if (!(n >= 1 && n <= v["quantidade.max"])) return out(s, [txt(T(cfg, "qtdInvalida", { max: v["quantidade.max"] })), perguntaQtd(cfg, prod(cfg, s.atual))]);
+      return avancar({ ...s, itens: juntarItens(s.itens, [{ id: s.atual, qtd: n }]), atual: null }, "qtd");
     }
     case "mais":
-      if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, etapa: "qtd", atual: esc.slice(5) }, [perguntaQtd(prod(cfg, esc.slice(5)))]); // BUG-19
+      if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, etapa: "qtd", atual: esc.slice(5) }, [perguntaQtd(cfg, prod(cfg, esc.slice(5)))]); // BUG-19
       if (esc === "mais:sim" || MAIS_SIM.has(t)) return out({ ...s, etapa: "produto" }, [menu(false)]);
-      if (esc === "mais:nao" || MAIS_NAO.has(t)) return s.corrigindo ? irConfirmar(s) : out({ ...s, etapa: "endereco" }, [perguntaEndereco(cfg)]);
+      if (esc === "mais:nao" || MAIS_NAO.has(t)) return avancar(s, "mais");
       return out(s, [perguntaMais(s, cfg)]);
     case "endereco": {
-      if (e.local) return out({ ...s, local: { lat: e.local.lat, lng: e.local.lng }, endereco: String(e.local.endereco || "").slice(0, LIMITES_TEXTO.endereco), etapa: "referencia" }, [perguntaRef()]);
+      if (e.local) return avancar({ ...s, local: { lat: e.local.lat, lng: e.local.lng }, endereco: String(e.local.endereco || "").slice(0, v["endereco.max"]) }, "endereco");
       const end = String(e.texto || "").trim();
-      if (end.length > LIMITES_TEXTO.endereco) return out(s, [txt(T(cfg, "longoDemais", { oque: "O endereço", max: LIMITES_TEXTO.endereco }) + " Escreva só *rua, número e bairro*.")]);
+      if (end.length > v["endereco.max"]) return out(s, [txt(T(cfg, "longoDemais", { oque: "O endereço", max: v["endereco.max"] }) + " " + T(cfg, "enderecoLongo"))]);
       // BUG-13: só número, uma palavra ou cumprimento não vira endereço
-      if (t.length < 8 || !/\p{L}/u.test(tp) || tp.split(" ").length < 2 || SAUDACAO.test(tp)) return out(s, [txt("Preciso do endereço completo: *rua, número e bairro*. Ou mande a localização 📍.")]);
-      return out({ ...s, local: null, endereco: end, etapa: "referencia" }, [perguntaRef()]);
+      if (t.length < v["endereco.min"] || !/\p{L}/u.test(tp) || tp.split(" ").length < 2 || SAUDACAO.test(tp)) return out(s, [txt(T(cfg, "enderecoIncompleto"))]);
+      return avancar({ ...s, local: null, endereco: end }, "endereco");
     }
     case "referencia": {
       const pular = esc === "ref:pular" || SEM_REF.has(t);
       const ref = pular ? "" : String(e.texto || "").trim();
-      if (!pular && !ref) return out(s, [perguntaRef()]); // entrada vazia não pula sozinha
-      if (ref.length > LIMITES_TEXTO.referencia) return out(s, [txt(T(cfg, "longoDemais", { oque: "A referência", max: LIMITES_TEXTO.referencia })), perguntaRef()]);
-      const ns = { ...s, referencia: ref };
-      return ns.corrigindo ? irConfirmar(ns) : out({ ...ns, etapa: "pagamento" }, [perguntaPag(s, cfg)]);
+      if (!pular && !ref) return out(s, [perguntaRef(cfg)]); // entrada vazia não pula sozinha
+      if (ref.length > v["referencia.max"]) return out(s, [txt(T(cfg, "longoDemais", { oque: "A referência", max: v["referencia.max"] })), perguntaRef(cfg)]);
+      return avancar({ ...s, referencia: ref }, "referencia");
     }
     case "pagamento": {
       const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? cfg.pagamentos.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id : undefined);
       if (!cfg.pagamentos.some(p => p.id === id)) return out(s, [perguntaPag(s, cfg)]);
-      if (pedeTroco(cfg, id)) return out({ ...s, pagamento: id, troco: undefined, etapa: "troco" }, [perguntaTroco()]);
-      return irNome({ ...s, pagamento: id, troco: "" });
+      return avancar({ ...s, pagamento: id, troco: usaTroco(cfg, id) ? undefined : "" }, "pagamento");
     }
     case "troco": {
-      if (esc === "troco:nao" || SEM_TROCO.has(t)) return irNome({ ...s, troco: "" });
-      if (SIM.has(t)) return out(s, [txt("Para quanto é o troco? Escreva o valor (ex.: 200).")]);
-      if (String(e.texto || "").trim().length > LIMITES_TEXTO.troco) return out(s, [txt("Escreva só o valor do troco (ex.: 200)."), perguntaTroco()]);
-      const v = valorTroco(t);
-      if (!(v > 0)) return out(s, [perguntaTroco()]);          // texto sem valor não vira troco
+      if (esc === "troco:nao" || SEM_TROCO.has(t)) return avancar({ ...s, troco: "" }, "troco");
+      if (SIM.has(t)) return out(s, [txt(T(cfg, "trocoQuanto"))]);
+      if (String(e.texto || "").trim().length > v["troco.max"]) return out(s, [txt(T(cfg, "trocoSoValor")), perguntaTroco(cfg)]);
+      const val = valorTroco(t);
+      if (!(val > 0)) return out(s, [perguntaTroco(cfg)]);          // texto sem valor não vira troco
       const tot = total(s, cfg);
-      if (v === tot) return out(s, [txt(`*${brl(v)}* é o valor exato do total, então não precisa de troco. Toque em Não preciso ou escreva um valor maior.`), perguntaTroco()]);
-      if (v < tot) return out(s, [txt(`O total é *${brl(tot)}*. Para quanto é o troco? Escreva um valor maior que o total, ou toque em Não preciso.`), perguntaTroco()]);
-      return irNome({ ...s, troco: v });
+      if (val === tot) return out(s, [txt(T(cfg, "trocoExato", { valor: brl(val) })), perguntaTroco(cfg)]);
+      if (val < tot) return out(s, [txt(T(cfg, "trocoMenor", { total: brl(tot) })), perguntaTroco(cfg)]);
+      return avancar({ ...s, troco: val }, "troco");
     }
     case "nome": {
       let nome = String(e.texto || "").trim();
-      if (esc === "nome:ok" || (SIM.has(t) && e.nome) || t === "pode usar") nome = String(e.nome || "").trim().slice(0, LIMITES_TEXTO.nome);
-      else if (NAO.has(t)) return out(s, [txt("Tudo bem. Escreva o nome de quem vai receber.")]);
+      if (esc === "nome:ok" || (SIM.has(t) && e.nome) || t === "pode usar") nome = String(e.nome || "").trim().slice(0, v["nome.max"]);
+      else if (NAO.has(t)) return out(s, [txt(T(cfg, "nomeOutro"))]);
       else if (NAO_E_NOME.has(t) || NAO_E_NOME.has(tp) || SAUDACAO.test(tp) || !/\p{L}/u.test(tp)) nome = "";
-      if (nome.length > LIMITES_TEXTO.nome) return out(s, [txt(T(cfg, "longoDemais", { oque: "O nome", max: LIMITES_TEXTO.nome })), perguntaNome(e.nome)]);
-      if (!nome || nome.length < 2) return out(s, [perguntaNome(e.nome)]);
-      return irConfirmar({ ...s, nomeCliente: nome }); // chave nova: o mesmo resumo confirmado 2 vezes gera 1 pedido
+      if (nome.length > v["nome.max"]) return out(s, [txt(T(cfg, "longoDemais", { oque: "O nome", max: v["nome.max"] })), perguntaNome(cfg, e.nome)]);
+      if (!nome || nome.length < v["nome.min"]) return out(s, [perguntaNome(cfg, e.nome)]);
+      return avancar({ ...s, nomeCliente: nome }, "nome"); // chave nova no resumo: o mesmo resumo confirmado 2 vezes gera 1 pedido
     }
     case "confirmar":
-      if (esc === "corrigir" || t === "corrigir" || NAO.has(t)) return out({ ...s, etapa: "corrigir" }, [perguntaCorrigir()]);
+      if (esc === "corrigir" || t === "corrigir" || NAO.has(t)) return out({ ...s, etapa: "corrigir" }, [perguntaCorrigir(cfg)]);
       if (esc === "ok" || SIM.has(t) || t === "confirmar" || t === "confirmo") {
         if (pendencia(s, cfg)) return irConfirmar(s); // BUG-01: nunca cria pedido incompleto
         const h = situacao(cfg, agora);
         if (!h.aberto && !aceitaAgendado(cfg)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "fechouNoMeio", varsHorario(h)))]);
-        const itens = s.itens.map(i => ({ id: i.id, qtd: i.qtd, nome: prod(cfg, i.id).nome, preco: Number(prod(cfg, i.id).preco) }));
-        const pedido = { telefone: e.de, nomeCliente: s.nomeCliente, itens, subtotal: subtotal(s, cfg), taxa: taxaDe(s, cfg), total: total(s, cfg),
-          endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local), pagamento: s.pagamento, troco: s.troco || "" };
+        const pedido = montarPedido(s, e, cfg);
         if (!h.aberto) { // fora do horário: entrega a partir da abertura; o pedido fica no painel do dia da entrega (BUG-04)
           pedido.agendado = textoAgendado(h);
           pedido.diaEntrega = somaDias(hojeISO(agora, cfg.fuso), diasAteAbrir(cfg, agora));
@@ -371,48 +475,85 @@ function passoBase(s, e, cfg) {
       return out(s, [perguntaConfirmar(s, cfg)]);
     case "corrigir": {
       if (esc === "ok") return irConfirmar(s); // botão Confirmar antigo: mostra o resumo de novo (validado)
-      const o = esc.startsWith("cor:") ? esc.slice(4)
-        : /^(produtos?|itens?|quantidade)$/.test(t) ? "itens" : /^endereco|^referencia/.test(t) ? "endereco"
-        : /^(pagamento|forma de pagamento|troco)$/.test(t) ? "pagamento" : /^nome$/.test(t) ? "nome" : "";
+      const validas = opcoesCorrigir(cfg).map(x => x.id.slice(4));
+      const porTexto = /^(produtos?|itens?|quantidade)$/.test(t) ? "itens" : /^endereco|^referencia/.test(t) ? "endereco"
+        : /^(pagamento|forma de pagamento|troco)$/.test(t) ? "pagamento" : /^nome$/.test(t) ? "nome"
+        : genericas(cfg).find(g => norm(g.rotulo) === t || g.id === t)?.sessao || "";
+      const o = esc.startsWith("cor:") ? esc.slice(4) : porTexto;
+      if (!validas.includes(o)) return out(s, [perguntaCorrigir(cfg)]);
       // BUG-01: nada é apagado ao escolher o que corrigir; o valor antigo só muda quando vier o novo
-      if (o === "itens") return out({ ...s, corrigindo: "itens", itensAntes: s.itens, itens: [], atual: null, etapa: "produto" }, [txt("Certo, escolha os produtos de novo. 👇"), menu(false)]);
-      if (o === "endereco") return out({ ...s, corrigindo: "endereco", etapa: "endereco" }, [perguntaEndereco(cfg)]);
-      if (o === "pagamento") return out({ ...s, corrigindo: "pagamento", etapa: "pagamento" }, [perguntaPag(s, cfg)]);
-      if (o === "nome") return out({ ...s, corrigindo: "nome", etapa: "nome" }, [perguntaNome(e.nome)]);
-      return out(s, [perguntaCorrigir()]);
+      if (o === "itens") return out({ ...s, corrigindo: "itens", itensAntes: s.itens, itens: [], atual: null, etapa: "produto" }, [txt(T(cfg, "corrigirItens")), menu(false)]);
+      const ns = { ...s, corrigindo: o, etapa: inicioDoBloco(o) };
+      return out(ns, [perguntaDaEtapa(ns, e, cfg)]);
     }
-    default:
-      return comeco();
+    default: {
+      const g = etapaGen(cfg, s.etapa);
+      return g ? responderGenerica(s, g) : comeco();
+    }
   }
+
+  // Etapas genéricas do MD. Escolha: botão/lista, o texto da opção ou o número dela. Pergunta: texto livre com min/max/formato.
+  function responderGenerica(s, g) {
+    let valor;
+    if (g.tipo === "escolha") {
+      const m = esc.match(/^esc:([a-z0-9_]+):(\d+)$/);
+      const i = m && m[1] === g.id ? Number(m[2]) : /^\d+$/.test(tp) ? Number(tp) - 1 : g.opcoes.findIndex(o => norm(o) === t || semPont(norm(o)) === tp);
+      valor = g.opcoes[i];
+      if (valor == null) return out(s, [txt(g.erro || T(cfg, "escolhaInvalida")), perguntaGen(cfg, g)]);
+    } else {
+      valor = String(e.texto || "").trim();
+      if (valor.length > g.max) return out(s, [txt(g.erro || T(cfg, "longoDemais", { oque: "O texto", max: g.max })), perguntaGen(cfg, g)]);
+      if (valor.length < g.min) return out(s, [txt(g.erro || T(cfg, "respostaCurta", { min: g.min })), perguntaGen(cfg, g)]);
+      if (g.formato === "numero" && !/^\d+([.,]\d+)?$/.test(valor)) return out(s, [txt(g.erro || T(cfg, "respostaNumero")), perguntaGen(cfg, g)]);
+    }
+    const ns = { ...s, respostas: { ...(s.respostas || {}), [g.id]: valor } };
+    // gatilho de repasse por opção escolhida ("## Repasse para humano" > escolhas)
+    if (g.tipo === "escolha" && botDe(cfg).repasse.escolhas.some(x => x.etapa === g.sessao && x.opcao === norm(valor))) return humano(ns);
+    return avancar(ns, g.sessao);
+  }
+}
+
+// Pedido (ou solicitação) gravado: nome e preço de cada item e a taxa da época (BUG-08); só os campos das etapas ativas.
+function montarPedido(s, e, cfg) {
+  const itens = (s.itens || []).map(i => ({ id: i.id, qtd: i.qtd, nome: prod(cfg, i.id).nome, preco: Number(prod(cfg, i.id).preco) }));
+  const pedido = { telefone: e.de, nomeCliente: ativa(cfg, "nome") ? s.nomeCliente : String(e.nome || "").trim().slice(0, 60) || "Cliente", itens, subtotal: subtotal(s, cfg), taxa: taxaDe(s, cfg), total: total(s, cfg) };
+  if (ativa(cfg, "endereco")) Object.assign(pedido, { endereco: s.endereco, referencia: s.referencia, local: s.local || null, mapa: mapa(s.local) });
+  if (ativa(cfg, "pagamento")) Object.assign(pedido, { pagamento: s.pagamento, troco: s.troco || "" });
+  const gen = genericas(cfg);
+  if (gen.length) pedido.respostas = gen.map(g => ({ id: g.id, rotulo: g.rotulo, valor: String(s.respostas?.[g.id] ?? "") }));
+  if (!botDe(cfg).temPedido) pedido.tipo = "solicitacao";
+  return pedido;
 }
 
 // "voltar": a etapa anterior do roteiro, com a pergunta dela
 function voltar(s, e, cfg) {
   const ir = (etapa, pergunta, extra = {}) => ({ sessao: { ...s, ...extra, etapa }, pergunta });
   // BUG-01: "voltar" na primeira pergunta de uma correção volta à lista do Corrigir, com os valores antigos
-  if (s.corrigindo && INICIO_CORRECAO[s.corrigindo] === s.etapa && !(s.corrigindo === "itens" && s.itens.length)) {
+  if (s.corrigindo && inicioDoBloco(s.corrigindo) === s.etapa && !(s.corrigindo === "itens" && s.itens.length)) {
     const itens = s.corrigindo === "itens" && s.itensAntes ? s.itensAntes : s.itens;
     const { itensAntes, ...resto } = s;
-    return { sessao: { ...resto, itens, corrigindo: false, atual: null, etapa: "corrigir" }, pergunta: perguntaCorrigir() };
+    return { sessao: { ...resto, itens, corrigindo: false, atual: null, etapa: "corrigir" }, pergunta: perguntaCorrigir(cfg) };
   }
   const ultimo = s.itens.at(-1);
   switch (s.etapa) {
-    case "produto": return s.itens.length ? ir("mais", perguntaMais(s, cfg)) : null;
+    case "produto": if (s.itens.length && ativa(cfg, "mais")) return ir("mais", perguntaMais(s, cfg)); if (s.itens.length) return null; break;
     case "qtd": return ir("produto", menuProdutos(cfg, false), { atual: null });
     // BUG-20: voltar do "mais algum" tira o último item (ele é perguntado de novo); trocar de produto não o mantém
-    case "mais": return ultimo && prod(cfg, ultimo.id) ? ir("qtd", perguntaQtd(prod(cfg, ultimo.id)), { atual: ultimo.id, itens: s.itens.slice(0, -1) }) : ir("produto", menuProdutos(cfg, false));
-    case "endereco": return ir("mais", perguntaMais(s, cfg));
-    case "referencia": return ir("endereco", perguntaEndereco(cfg));
-    case "pagamento": return ir("referencia", perguntaRef());
-    case "troco": return ir("pagamento", perguntaPag(s, cfg));
-    case "nome": return pedeTroco(cfg, s.pagamento) ? ir("troco", perguntaTroco()) : ir("pagamento", perguntaPag(s, cfg));
-    case "confirmar": return ir("nome", perguntaNome(e.nome));
-    default: return null;
+    case "mais": return ultimo && prod(cfg, ultimo.id) && ativa(cfg, "qtd") ? ir("qtd", perguntaQtd(cfg, prod(cfg, ultimo.id)), { atual: ultimo.id, itens: s.itens.slice(0, -1) }) : ir("produto", menuProdutos(cfg, false), ativa(cfg, "qtd") ? {} : { itens: s.itens.slice(0, -1) });
   }
+  // demais etapas: a anterior ativa da Triagem (troco só se a forma de pagamento pede)
+  const seq = botDe(cfg).sequencia;
+  let i = seq.indexOf(s.etapa) - 1;
+  while (seq[i] === "troco" && !usaTroco(cfg, s.pagamento)) i--;
+  const p = seq[i];
+  if (!p) return null;
+  if (p === "qtd") return ultimo && prod(cfg, ultimo.id) ? ir("qtd", perguntaQtd(cfg, prod(cfg, ultimo.id)), { atual: ultimo.id, itens: s.itens.slice(0, -1) }) : ir("produto", menuProdutos(cfg, false));
+  if (p === "produto") return ir("produto", menuProdutos(cfg, false), { itens: [], atual: null });
+  return ir(p, perguntaDaEtapa({ ...s, etapa: p }, e, cfg));
 }
 
 export function confirmacaoCliente(p, cfg, pixChave = "") {
-  return txt([`✅ Pedido *#${p.n}* recebido! ${p.agendado ? `Estamos fechados agora: ele será entregue a partir das ${p.agendado}.` : `Previsão de entrega: ${cfg.entrega?.previsao || "em breve"}.`}`,
+  return txt([p.agendado ? T(cfg, "confirmacaoAgendado", { n: p.n, agendado: p.agendado }) : T(cfg, "confirmacao", { n: p.n, previsao: cfg.entrega?.previsao || "em breve" }),
     p.pagamento === "pix" ? (pixChave ? `\nChave Pix: *${pixChave}* (${brl(p.total)}). Se preferir, pague na entrega.` : `\nO Pix (${brl(p.total)}) é feito na entrega.`) : "",
-    "\nPara um novo pedido, é só mandar *oi*."].join(""));
+    "\n" + T(cfg, "confirmacaoNovo")].join(""));
 }

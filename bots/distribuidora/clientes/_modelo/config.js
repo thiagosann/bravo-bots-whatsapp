@@ -12,6 +12,11 @@ export default {
   // false = o bot ignora as mensagens deste número (fica em silêncio, só log) e o painel não abre.
   // Nasce false (OBS-27): só mude para true depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago.
   ativo: false,
+  // "teste" (padrão) ou "producao". Produção só com o OK do Thiago, e o bot também tem de estar em produção.
+  status: "teste",
+  // Bot (ramo) que atende este cliente: pasta ramos/<id>/instrucoes.md (tom, triagem, mensagens, repasse).
+  // Lista: ls ramos/   ·   Bot novo: npm run novo-bot -- <id> --ramo "<ramo>"   ·   Formato: docs/instrucoes-bot.md
+  bot: "__BOT__",
   // Fuso do negócio (lista IANA): America/Fortaleza, America/Sao_Paulo, America/Manaus, America/Cuiaba...
   fuso: "America/Fortaleza",
 
@@ -78,7 +83,10 @@ export default {
   // N-3 (opcional): limites por contato. Acima disso o bot ignora (avisa 1 vez). Padrão abaixo.
   // limites: { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 },
 
-  // Textos que o cliente quer diferentes do padrão (lista completa em lib/textos.js). Ex.:
+  // Textos que este cliente quer diferentes dos do bot (mesmas chaves do MD do bot; lista em lib/textos.js). Ex.:
   // textos: { saudacao: "Oi! Aqui é a {loja}, entrega rápida." },
   textos: {},
+  // IA opcional (lib/ia.js): só funciona com IA_ATIVA=1 e ANTHROPIC_API_KEY na Vercel. Cada uso é cobrado:
+  // ligar (true) só com o valor aprovado pelo Thiago e o cliente avisado no termo de dados (o texto vai à Anthropic).
+  ia: { ativa: false },
 };

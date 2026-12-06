@@ -100,7 +100,7 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
       const ttl = s?.etapa === "humano" && s?.assumidoPor ? SESSAO_ASSUMIDA_TTL : SESSAO_TTL;
       await cmd("SET", k(`s:${wa}`), JSON.stringify(s), "EX", String(ttl));
       // marca "tinha pedido em andamento" (sem dado do pedido), para avisar se a sessão expirar
-      if (s?.itens?.length && s.etapa !== "fim") await cmd("SET", k(`sx:${wa}`), "1", "EX", "86400");
+      if ((s?.itens?.length || Object.keys(s?.respostas || {}).length) && s.etapa !== "fim") await cmd("SET", k(`sx:${wa}`), "1", "EX", "86400");
       else await cmd("DEL", k(`sx:${wa}`));
     },
     async delSessao(wa) { await cmd("DEL", k(`s:${wa}`)); },

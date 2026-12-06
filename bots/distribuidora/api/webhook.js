@@ -5,8 +5,9 @@ import crypto from "node:crypto";
 import { clientePorPhoneId, contexto, limites } from "../lib/clientes.js";
 import { enviar, lerEntradas, textoRecebido, textoEnviado } from "../lib/wa.js";
 import { bancoOk, idConversa } from "../lib/store.js";
-import { passo, textoEquipe, confirmacaoCliente, brl } from "../lib/fluxo.js";
-import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
+import { passo, textoEquipe, confirmacaoCliente, brl, precisaIA } from "../lib/fluxo.js";
+import { mensagem } from "../lib/bots.js";
+import { iaLigada, interpretar } from "../lib/ia.js";
 import { log } from "../lib/log.js";
 
 // P3: comparação em tempo constante (hash dos dois lados: mesmo tamanho sempre)
@@ -122,7 +123,7 @@ async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
   }
 }
 
-const T = (cfg, chave, vars = {}) => preencher(cfg.textos?.[chave] ?? TEXTOS_PADRAO[chave], { loja: cfg.nome, ...vars });
+const T = mensagem; // config do cliente > MD do bot > padrão do motor
 const NOME_STATUS = { novo: "recebido, aguardando saída para entrega", saiu: "saiu para entrega", entregue: "entregue", cancelado: "cancelado" };
 
 async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
@@ -142,6 +143,8 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   const s = await st.getSessao(e.de);
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
   e.expirou = !s && !e.novoContato && await st.sessaoExpirou(e.de); // tinha pedido em andamento e a sessão venceu
+  // IA opcional (desligada por padrão): só texto livre que o roteiro não resolve sozinho; falha = roteiro normal
+  if (iaLigada(cfg) && precisaIA(s, e, cfg)) e.ia = await interpretar(e.texto, cfg, { cliente: ctx.slug });
   const r = passo(s, e, cfg);
 
   if (r.apagarDados) { // LGPD: apaga sessão, marcas, histórico e falhas do contato; anonimiza os pedidos
@@ -186,7 +189,7 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   if (r.sessao) await st.setSessao(e.de, r.sessao);
   if (r.avisarAtendente && (await st.atendenteRecente(e.de))) { // já avisou nos últimos 10 min: não repete o aviso
     log("atendente_repetido", { cliente: ctx.slug });
-    r.respostas = [{ tipo: "texto", texto: preencher(cfg.textos?.atendenteDeNovo ?? TEXTOS_PADRAO.atendenteDeNovo, { loja: cfg.nome }) }];
+    r.respostas = [{ tipo: "texto", texto: T(cfg, "atendenteDeNovo") }];
   } else if (r.avisarAtendente) {
     const painel = ctx.conversas ? `\nAtender pelo painel (mesmo número do robô): ${linkConversa(ctx, e.de)}` : "";
     const avisou = await avisarEquipe(ctx, `🙋 *Cliente pediu atendente*\n${String(e.nome || "Cliente").slice(0, 60)} · wa.me/${e.de}${painel}\nOu chame o cliente pelo link wa.me. O robô fica em silêncio com ele até ele mandar *menu* ou a equipe devolver ao robô.`);

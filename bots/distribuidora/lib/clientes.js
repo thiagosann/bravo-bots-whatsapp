@@ -3,6 +3,8 @@
 import lista from "../clientes/index.js";
 import { criarStore } from "./store.js";
 import { log } from "./log.js";
+import { botPorId } from "./bots.js";
+import { TEXTOS_PADRAO } from "./textos.js";
 
 export const CLIENTES = lista; // os testes acrescentam clientes fictícios aqui
 const DIAS = ["dom", "seg", "ter", "qua", "qui", "sex", "sab"];
@@ -20,20 +22,31 @@ export function validarCliente(c) {
   if (!c || typeof c !== "object") return ["config vazia"];
   if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(c.slug || "")) e.push("slug inválido (só a-z, 0-9 e '-')");
   if (!c.nome) e.push("falta nome");
+  // bot (ramo) treinado pelo MD: tem de existir e estar válido (ramos/<id>/instrucoes.md)
+  const bot = c.bot ? botPorId(c.bot) : null;
+  if (!c.bot) e.push('falta bot (id do ramo em ramos/<id>/instrucoes.md, ex.: "gas-agua")');
+  else if (!bot) e.push(`bot "${c.bot}" não existe ou está inválido (ramos/${c.bot}/instrucoes.md)`);
+  if (c.status != null && !["teste", "producao"].includes(c.status)) e.push('status: "teste" ou "producao"');
+  if (c.status === "producao" && bot && bot.status !== "producao") e.push(`cliente em produção não pode usar o bot "${bot.id}" em teste`);
+  if (c.textos != null) for (const k of Object.keys(c.textos)) if (!(k in TEXTOS_PADRAO)) e.push(`textos.${k}: chave de mensagem desconhecida`);
+  if (c.ia != null && (typeof c.ia !== "object" || typeof c.ia.ativa !== "boolean")) e.push("ia: { ativa: true | false }");
+  // produtos/pagamentos só são exigidos se o bot tem as etapas que os usam
+  const usaProdutos = !bot || bot.sequencia.includes("produto");
+  const usaPagamento = !bot || bot.sequencia.includes("pagamento");
   try { new Intl.DateTimeFormat("pt-BR", { timeZone: c.fuso }); } catch { e.push("fuso inválido"); }
   for (const campo of ["phoneId", "equipe", "senhaPainel"]) if (![].concat(c.env?.[campo] || []).length) e.push(`falta env.${campo}`);
   for (const campo of ["phoneId", "token", "equipe", "pix", "senhaPainel"]) for (const n of [].concat(c.env?.[campo] || []))
     if (!/^[A-Z][A-Z0-9_]*$/.test(n)) e.push(`env.${campo}: "${n}" não é nome de variável`);
-  if (!Array.isArray(c.produtos) || !c.produtos.length) e.push("sem produtos");
+  if (usaProdutos && (!Array.isArray(c.produtos) || !c.produtos.length)) e.push("sem produtos");
   const ids = new Set();
   for (const p of c.produtos || []) {
     if (!/^[a-z0-9_-]{1,40}$/.test(p.id || "")) e.push(`produto com id inválido: ${p.id}`);
     if (ids.has(p.id)) e.push(`produto repetido: ${p.id}`); ids.add(p.id);
     if (!p.nome || !(Number(p.preco) >= 0)) e.push(`produto ${p.id}: nome/preço`);
   }
-  if (!Array.isArray(c.pagamentos) || !c.pagamentos.length || c.pagamentos.length > 3) e.push("pagamentos: de 1 a 3 (são botões)");
+  if ((usaPagamento || c.pagamentos != null) && (!Array.isArray(c.pagamentos) || !c.pagamentos.length || c.pagamentos.length > 3)) e.push("pagamentos: de 1 a 3 (são botões)");
   for (const p of c.pagamentos || []) if (!/^[a-z0-9_-]{1,20}$/.test(p.id || "") || !p.nome) e.push(`pagamento inválido: ${p.id}`);
-  if (!(Number(c.entrega?.taxa) >= 0)) e.push("entrega.taxa");
+  if ((usaProdutos || c.entrega != null) && !(Number(c.entrega?.taxa) >= 0)) e.push("entrega.taxa");
   if (c.horario) {
     // BUG-15: horário sem nenhum dia/faixa deixaria o bot sempre fechado ("Abrimos  às .")
     const semana = c.horario.semana;

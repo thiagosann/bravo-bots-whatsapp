@@ -1,6 +1,6 @@
 {
   "name": "bot-distribuidora-teste",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "novo-cliente": "node scripts/novo-cliente.mjs"
+    "novo-cliente": "node scripts/novo-cliente.mjs",
+    "novo-bot": "node scripts/novo-bot.mjs"
   }
 }

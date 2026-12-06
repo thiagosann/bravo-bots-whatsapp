@@ -1,25 +1,34 @@
 #!/usr/bin/env node
 // Cria clientes/<slug>/config.js a partir de clientes/_modelo/config.js e registra em clientes/index.js.
-// Uso: npm run novo-cliente -- <slug> ["Nome do negócio"]      (opção de teste: --raiz <pasta>)
+// Uso: npm run novo-cliente -- <slug> --bot <id-do-bot> ["Nome do negócio"]      (opção de teste: --raiz <pasta>)
+// O bot tem de existir e estar válido (ramos/<id>/instrucoes.md). O cliente nasce ativo: false e status "teste".
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { lerInstrucoes } from "../lib/instrucoes.js";
 
 const args = process.argv.slice(2);
 const iRaiz = args.indexOf("--raiz");
 const raiz = iRaiz >= 0 ? path.resolve(args.splice(iRaiz, 2)[1]) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const [slug, nome] = args;
 const sair = (msg) => { console.error("novo-cliente: " + msg); process.exit(1); };
+const iBot = args.indexOf("--bot");
+if (iBot < 0 || !args[iBot + 1] || args[iBot + 1].startsWith("--")) sair("informe o bot: npm run novo-cliente -- <slug> --bot <id> [\"Nome\"] (bots em ramos/)");
+const bot = args.splice(iBot, 2)[1];
+const [slug, nome] = args;
 
 if (!slug || !/^[a-z0-9][a-z0-9-]{1,40}$/.test(slug) || slug.startsWith("_")) sair("informe um slug com 2 a 41 caracteres: letras minúsculas, números e '-' (ex.: pizzaria-centro)");
 const pasta = path.join(raiz, "clientes", slug);
 const indice = path.join(raiz, "clientes", "index.js");
 if (fs.existsSync(pasta)) sair(`clientes/${slug} já existe`);
+if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(bot)) sair(`bot "${bot}" inválido`);
+const mdBot = path.join(raiz, "ramos", bot, "instrucoes.md");
+if (!fs.existsSync(mdBot)) sair(`bot "${bot}" não existe (falta ramos/${bot}/instrucoes.md; crie com npm run novo-bot)`);
+try { lerInstrucoes(fs.readFileSync(mdBot, "utf8"), { arquivo: `ramos/${bot}/instrucoes.md` }); } catch (err) { sair(`o bot "${bot}" está inválido: ${err.message}`); }
 const modelo = fs.readFileSync(path.join(raiz, "clientes", "_modelo", "config.js"), "utf8");
 const ENV = slug.toUpperCase().replace(/-/g, "_");
 const conteudo = modelo
   .replace(/^\/\/ MODELO de cliente[\s\S]*?\n\/\/\n/, `// Cliente ${slug}. Criado por \`npm run novo-cliente\`. Explicação dos campos: comentários abaixo e docs/clientes.md.\n//\n`)
-  .replaceAll("__SLUG__", slug).replaceAll("SLUG_ENV", ENV).replaceAll("__NOME__", (nome || slug).replace(/["\\]/g, ""));
+  .replaceAll("__SLUG__", slug).replaceAll("SLUG_ENV", ENV).replaceAll("__BOT__", bot).replaceAll("__NOME__", (nome || slug).replace(/["\\]/g, ""));
 
 let idx = fs.readFileSync(indice, "utf8");
 const ident = "c_" + slug.replace(/-/g, "_");
@@ -30,7 +39,7 @@ idx = idx.replace(MARCA_IMP, `import ${ident} from "./${slug}/config.js";\n${MAR
 fs.mkdirSync(pasta, { recursive: true });
 fs.writeFileSync(path.join(pasta, "config.js"), conteudo);
 fs.writeFileSync(indice, idx);
-console.log(`Criado clientes/${slug}/config.js e registrado em clientes/index.js.
+console.log(`Criado clientes/${slug}/config.js (bot "${bot}", status "teste", ativo: false) e registrado em clientes/index.js.
 Próximos passos (docs/clientes.md):
   1. Edite clientes/${slug}/config.js (nome, produtos, preços, pagamentos, horário, entrega).
   2. Peça ao Thiago para criar na Vercel (só ele cola os valores):

@@ -9,8 +9,8 @@ import crypto from "node:crypto";
 import { resolver, entrar, csrfOk, tokenCsrf, esc, usuarioPainel, comSeg, erroPainel } from "./painel.js";
 import { enviarAoContato } from "./webhook.js";
 import { ID_CONVERSA } from "../lib/store.js";
-import { novaSessao, menuProdutos } from "../lib/fluxo.js";
-import { TEXTOS_PADRAO, preencher } from "../lib/textos.js";
+import { novaSessao, recomecar } from "../lib/fluxo.js";
+import { mensagem } from "../lib/bots.js";
 import { relogio } from "../lib/tempo.js";
 import { log } from "../lib/log.js";
 
@@ -124,13 +124,13 @@ async function postConversas(request) {
   }
 
   // devolver ao robô: volta ao menu; dentro da janela, o cliente recebe o menu
-  await st.setSessao(tel, { ...novaSessao(), etapa: "produto" });
+  const volta = recomecar(cfg, janela(meta).aberta ? mensagem(cfg, "devolvido") : "");
+  await st.setSessao(tel, volta.sessao);
   await nota(`${quem} devolveu a conversa ao robô`);
   log("conversa_devolvida", { cliente: slug });
   let avisado = false;
   if (janela(meta).aberta) {
-    const aviso = preencher(cfg.textos?.devolvido ?? TEXTOS_PADRAO.devolvido, { loja: cfg.nome });
-    try { await enviarAoContato(ctx, tel, menuProdutos(cfg, false, aviso)); avisado = true; }
+    try { await enviarAoContato(ctx, tel, volta.mensagem); avisado = true; }
     catch (err) { log("devolver_aviso_falhou", { cliente: slug, codigo: err.code ?? null }, "aviso"); }
   }
   return json({ ok: true, avisado });
@@ -194,6 +194,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
     return hojeStr(d) === hojeStr(new Date()) ? h : hojeStr(d) + " " + h;
   }
   const ETAPA = { humano: "Atendimento humano", produto: "Escolhendo produto", qtd: "Quantidade", mais: "Mais itens", endereco: "Endereço", referencia: "Referência", pagamento: "Pagamento", troco: "Troco", nome: "Nome", confirmar: "Confirmando", corrigir: "Corrigindo", fim: "Encerrada", apagar: "Apagar dados", inicio: "Início" };
+  const nomeEtapa = (x) => ETAPA[x] || (String(x).startsWith("g:") ? "Pergunta: " + String(x).slice(2) : x);
   const ST = { enviada: "✓", entregue: "✓✓", lida: "✓✓ lida", falhou: "⚠ falhou" };
   const QUEM = { c: "", b: "Robô", a: "Atendente" };
   async function j(url, opt) {
@@ -214,7 +215,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
         el("div", { class: "linha" }, el("span", { class: "nome" }, x.nome || "(sem nome)"), el("span", { class: "hora" }, hora(x.em))),
         el("div", { class: "linha" }, el("span", { class: "prev" }, prev), x.naoLidas ? el("span", { class: "nl", title: "não lidas" }, String(x.naoLidas)) : null),
         el("div", { class: "linha" }, el("span", { class: "tel" }, x.tel),
-          x.precisa ? el("span", { class: "tag pede" }, "Pediu atendente") : x.humano ? el("span", { class: "tag hum" }, "Atendimento humano" + (x.assumidoPor ? " · " + x.assumidoPor : "")) : x.etapa ? el("span", { class: "tag" }, ETAPA[x.etapa] || x.etapa) : null)));
+          x.precisa ? el("span", { class: "tag pede" }, "Pediu atendente") : x.humano ? el("span", { class: "tag hum" }, "Atendimento humano" + (x.assumidoPor ? " · " + x.assumidoPor : "")) : x.etapa ? el("span", { class: "tag" }, nomeEtapa(x.etapa)) : null)));
     }
   }
   function desenharConversa(c) {
@@ -223,7 +224,7 @@ button.acao,#form button{font:inherit;border:0;border-radius:8px;padding:7px 12p
       el("button", { id: "voltar", class: "acao sec", type: "button", onclick: fechar }, "← Conversas"),
       el("div", {}, el("b", {}, c.nome || "(sem nome)"), " ", el("span", { class: "tel" }, c.telCompleto || c.tel), " ",
         el("button", { class: "acao sec", type: "button", onclick: () => { verTel = !verTel; carregarConversa(); } }, verTel ? "ocultar" : "ver telefone"), " ",
-        c.precisa ? el("span", { class: "tag pede" }, "Pediu atendente") : c.humano ? el("span", { class: "tag hum" }, "Atendimento humano" + (c.assumidoPor ? " · " + c.assumidoPor : "")) : el("span", { class: "tag" }, c.etapa ? "Robô · " + (ETAPA[c.etapa] || c.etapa) : "Robô")),
+        c.precisa ? el("span", { class: "tag pede" }, "Pediu atendente") : c.humano ? el("span", { class: "tag hum" }, "Atendimento humano" + (c.assumidoPor ? " · " + c.assumidoPor : "")) : el("span", { class: "tag" }, c.etapa ? "Robô · " + nomeEtapa(c.etapa) : "Robô")),
       el("span", { style: "margin-left:auto;display:flex;gap:6px" },
         !(c.humano && c.assumidoPor) ? el("button", { class: "acao", type: "button", onclick: () => acao("assumir") }, "Assumir conversa") : null,
         c.humano ? el("button", { class: "acao sec", type: "button", onclick: () => { if (confirm("Devolver ao robô? O cliente volta ao menu.")) acao("devolver"); } }, "Devolver ao robô") : null));

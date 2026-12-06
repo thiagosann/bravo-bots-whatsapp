@@ -4,6 +4,8 @@ export default {
   slug: "distribuidora-teste",
   nome: "Distribuidora (teste)",
   ativo: true,
+  status: "teste", // "teste" ou "producao" (produção só com o OK do Thiago)
+  bot: "gas-agua", // treinamento: ramos/gas-agua/instrucoes.md
   fuso: "America/Fortaleza",
 
   // Nomes das variáveis da Vercel (o primeiro nome que existir vale). Os nomes antigos
@@ -44,4 +46,5 @@ export default {
   retencaoConversasDias: 30, // proposta para o Thiago aprovar (docs/clientes.md, "Dashboard de conversas")
   privacidade: { contato: "", link: "" },
   textos: {},
+  ia: { ativa: false }, // IA opcional (lib/ia.js): desligada
 };
