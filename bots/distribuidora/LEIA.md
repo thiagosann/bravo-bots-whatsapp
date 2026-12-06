@@ -3,7 +3,9 @@
 Bot de pedidos pela API oficial do WhatsApp (Meta), publicado na Vercel (projeto `bot-distribuidora-teste`).
 Um deploy atende **vários clientes**: cada um tem uma configuração em `clientes/<slug>/config.js` e é reconhecido pelo
 número que recebeu a mensagem (`value.metadata.phone_number_id`). Código-fonte único: esta pasta.
-Como adicionar um cliente: `docs/clientes.md`.
+Como adicionar um cliente: `docs/clientes.md`. Cada cliente usa um **bot** (ramo) treinado num Markdown
+(`ramos/<id>/instrucoes.md`: tom, triagem, mensagens, dados obrigatórios, repasse, proibido); formato e como treinar um
+bot novo: `docs/instrucoes-bot.md`.
 
 ## Estrutura
 - `api/webhook.js`: endereço que a Meta chama (`/api/webhook`): verificação, assinatura, cliente pelo `phone_number_id`,
@@ -11,13 +13,22 @@ Como adicionar um cliente: `docs/clientes.md`.
 - `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` sozinho = 404 pedindo o endereço
   completo, sem revelar cliente) e fila de falhas (`/painel/<slug>/falhas`). Cabeçalhos de segurança em toda resposta.
 - `api/conversas.js`: dashboard de conversas (`/painel/<slug>/conversas`) e seus endpoints JSON (mesma senha e CSRF).
-- `lib/fluxo.js`: roteiro da conversa (função pura `passo(sessão, entrada, config)`). `lib/textos.js`: textos padrão.
+- `ramos/<id>/instrucoes.md`: treinamento de cada bot (hoje `gas-agua`). `ramos/_modelo/` (modelo do `novo-bot`) e
+  `ramos/_exemplo-teste/` (ramo fictício dos testes) não são carregados nem publicados.
+- `lib/instrucoes.js`: parser do MD (sem dependências; MD inválido = erro com arquivo e linha). `lib/bots.js`: registro dos
+  bots (lido na carga) e `mensagem(cfg, chave)` (config do cliente > MD do bot > padrão do motor).
+- `lib/fluxo.js`: roteiro da conversa (função pura `passo(sessão, entrada, config)`), guiado pelo bot do cliente: ordem e
+  ativação das etapas, dados obrigatórios, validações, gatilhos de repasse. Etapas: as do ramo de pedidos + genéricas
+  `pergunta` e `escolha`. `lib/textos.js`: textos padrão do motor.
+- `lib/ia.js`: IA opcional, **desligada** (só com `IA_ATIVA=1`, `ANTHROPIC_API_KEY` e `ia.ativa` na config).
+- `lib/registro.js`: `listarBots()` e `listarClientes()` para a futura tela de admin (variáveis só como sim/não).
 - `lib/clientes.js`: carrega e valida as configs, acha o cliente, lê as variáveis pelo nome. `lib/horario.js`: aberto/fechado.
 - `lib/store.js`: Redis (Upstash) com prefixo `t:<slug>:` em todas as chaves; memória só no teste local (na Vercel, sem
   Redis, tudo para com 503 "banco não configurado"). Também guarda o histórico das conversas e a fila de falhas.
 - `lib/wa.js`: envio (texto, botões, lista, modelo) e leitura do webhook. `lib/tempo.js`, `lib/log.js` (log sem dado pessoal).
 - `clientes/index.js`: lista de clientes (o primeiro é o padrão). `clientes/_modelo/config.js`: modelo comentado.
-- `scripts/novo-cliente.mjs`: `npm run novo-cliente -- <slug> ["Nome"]`.
+- `scripts/novo-cliente.mjs`: `npm run novo-cliente -- <slug> --bot <id> ["Nome"]`. `scripts/novo-bot.mjs`:
+  `npm run novo-bot -- <id> --ramo "<ramo>" ["Nome"]`.
 - `public/`: única pasta servida como arquivo estático (só `robots.txt`); o código não fica público.
 
 ## Variáveis de ambiente (só na Vercel, nunca em arquivo)
@@ -33,6 +44,7 @@ Gerais (valem para todos os clientes):
 | `VERIFY_TOKEN` | sim | Texto escolhido por nós e cadastrado no campo "Verify token" do webhook. Sem ele o `GET /api/webhook` responde 403. |
 | `APP_SECRET` | **sim** | Chave secreta do app da Meta (Configurações › Básico). Confere a assinatura `X-Hub-Signature-256`. **Sem ela o webhook recusa todo POST (503)**; com ela, assinatura ausente ou inválida = 401. |
 | `WHATSAPP_API_VERSION` | não | Versão da Graph API (ex.: `v26.0`). Padrão no código: `v25.0` (`docs/integracoes.md` §1.8). |
+| `IA_ATIVA` / `ANTHROPIC_API_KEY` | não | IA opcional (`docs/instrucoes-bot.md` §5). Sem as duas (e sem `ia: { ativa: true }` no cliente) nada muda. Custo a aprovar pelo Thiago. `IA_TIMEOUT_MS` opcional (padrão 2500). |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | sim em produção | Upstash Redis (também aceita `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Sem elas o bot usa memória, que se perde a cada execução: **só serve para teste local**. |
 
 Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os nomes ficam em `env` da config):
@@ -50,6 +62,8 @@ Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os 
 (ou `EQUIPE_WA__…`, `PAINEL_SENHA__…`, `PIX_CHAVE__…`, `WA_TOKEN__…`), o nome novo tem prioridade.
 
 ## O que o bot faz (resumo)
+Abaixo, o bot `gas-agua` (distribuidora). Textos, ordem das perguntas, dados obrigatórios, limites e gatilhos de
+atendente vêm de `ramos/gas-agua/instrucoes.md`; os comandos, LGPD, horário, limites por contato e resiliência são do núcleo.
 - Roteiro: produto (lista, nome digitado ou apelido como "botijão"; "gás" ambíguo mostra as opções; número solto não
   escolhe produto) → quantidade → mais → endereço ou localização → referência → pagamento (troco no dinheiro) → nome →
   resumo → Confirmar / Corrigir (por item) / Cancelar.
@@ -134,17 +148,21 @@ npm test
 Os testes (`test/*.test.mjs`, `node:test`) simulam conversas completas sem chamar a Meta nem o Redis:
 variáveis fictícias, Redis em memória, `fetch` para a Meta interceptado e relógio fixo. Incluem o teste de isolamento
 entre dois clientes. `test/redis-real.test.mjs` roda o store e o webhook contra um `redis-server` local de verdade (por uma
-ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instalado ele é pulado. Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
+ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instalado ele é pulado. Bots em Markdown: `test/instrucoes.test.mjs` (parser, bots do repositório, distribuidora vinda do MD, sobrescrita
+pela config, novo-bot), `test/ramo-generico.test.mjs` (2º ramo só com etapas genéricas, ponta a ponta), `test/ia.test.mjs`
+(IA desligada e ligada com `fetch` simulado; nenhuma chamada real) e `test/registro.test.mjs` (listas do admin sem valores). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
 
 ## Publicar
 
 Só o que está no repositório vai para a Vercel (sem editar arquivos direto na Vercel). Vão só os arquivos de runtime:
-`api/`, `lib/`, `clientes/index.js`, `clientes/<slug>/config.js`, `public/`, `package.json`, `vercel.json`
-(`test/`, `scripts/`, `clientes/_modelo/` e este arquivo ficam de fora, ver `.vercelignore`). Depois de publicar, conferir:
+`api/`, `lib/`, `clientes/index.js`, `clientes/<slug>/config.js`, `ramos/<id>/instrucoes.md`, `public/`, `package.json`,
+`vercel.json` (`test/`, `scripts/`, `clientes/_modelo/`, `ramos/_*/` e este arquivo ficam de fora, ver `.vercelignore`).
+Os MD dos bots entram nas funções por `functions › includeFiles` do `vercel.json` e não são servidos como arquivo. Depois de publicar, conferir:
 `GET /api/webhook` sem token = 403; `POST /api/webhook` sem `APP_SECRET` (ou sem Redis) = 503 (ou 401 com assinatura errada);
 `/painel` = 404 ("use o endereço completo"); `/painel/<slug>`, `/painel/<slug>/falhas`, `/painel/<slug>/conversas` e
 `/painel/<slug>/conversas/lista|estado|ver` sem senha ou com senha errada = 401 (com a senha certa e sem Redis: 503
 "banco não configurado"; com senha de menos de 20 caracteres: 503 "senha do painel fraca"); `/painel/nao-existe` e
 `/painel/<slug inativo>` = o mesmo 401; cabeçalhos `X-Frame-Options: DENY`, `Content-Security-Policy` com
 `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` presentes;
-`/lib/fluxo.js` e `/clientes/index.js` = 404.
+`/lib/fluxo.js`, `/clientes/index.js`, `/ramos/gas-agua/instrucoes.md` e `/ramos/` = 404. Se a pasta `ramos/` não for empacotada, a
+função nem carrega (o `GET /api/webhook` daria 500 em vez de 403): o 403 confirma que os bots foram lidos.

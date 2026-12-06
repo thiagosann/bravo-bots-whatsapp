@@ -35,13 +35,16 @@ Meta → `POST /api/webhook` (assinatura HMAC obrigatória) → para cada `value
 |---|---|---|
 | Webhook | `api/webhook.js` | verificação (GET), assinatura (obrigatória), cliente por `phone_number_id`, lote em ordem, status `failed`, aviso à equipe com modelo, apagar dados do titular |
 | Painel | `api/painel.js` | `/painel/<slug>`: Basic auth com a senha do cliente, limite de tentativas por IP (hash), CSRF, dias anterior/próximo, total do dia, status (Saiu/Entregue avisam o cliente), contador de avisos que falharam |
-| Roteiro | `lib/fluxo.js` + `lib/textos.js` | `passo(s, e, cfg)` puro; textos padrão sobrescrevíveis por cliente; voltar, Corrigir por item, sim/não, cancelar, horário, aviso de privacidade |
+| Roteiro | `lib/fluxo.js` + `lib/textos.js` | `passo(s, e, cfg)` puro, guiado pelo bot do cliente (ordem/ativação das etapas, dados obrigatórios, validações, repasse); textos: config do cliente > MD do bot > padrão; voltar, Corrigir por item, sim/não, cancelar, horário, aviso de privacidade |
+| Bots (ramos) | `ramos/<id>/instrucoes.md`, `lib/instrucoes.js`, `lib/bots.js` | treinamento de cada bot em Markdown (tom, mensagens, triagem, dados obrigatórios, validações, repasse, proibido, instruções para IA); parser sem dependências lido na carga; MD inválido = bot fora e clientes dele recusados. Formato: `docs/instrucoes-bot.md` |
+| IA opcional | `lib/ia.js` | desligada; com `IA_ATIVA`+`ANTHROPIC_API_KEY`+`ia.ativa` extrai itens de texto livre (Messages API, `claude-haiku-5-5`, timeout curto, queda silenciosa para o roteiro) |
+| Registro p/ admin | `lib/registro.js` | `listarBots()`, `listarClientes()` (variáveis só como booleano) |
 | Clientes | `lib/clientes.js`, `clientes/index.js`, `clientes/<slug>/config.js` | config em JS só com dados (nomes de variáveis, nunca valores); validação; índice `phone_number_id → cliente`; contexto por cliente |
 | Horário | `lib/horario.js`, `lib/tempo.js` | aberto/fechado e próxima abertura no fuso do cliente; dia do painel no fuso do cliente |
 | Banco | `lib/store.js` | prefixo obrigatório `t:<slug>:`; sessão 2 h; ids de mensagem 7 dias; pedidos/índices pelo prazo `retencaoDias` contado da criação; contadores 90 dias; sem Redis cai para memória (só teste) |
 | Envio/entrada | `lib/wa.js` | texto, botões, lista (≤ 10 linhas), modelo; lê todas as mensagens do lote |
 | Logs | `lib/log.js` | JSON por evento, sem telefone/nome/endereço/texto |
-| Novo cliente | `scripts/novo-cliente.mjs`, `clientes/_modelo/config.js` | `npm run novo-cliente -- <slug>`; guia em `docs/clientes.md` |
+| Novo cliente / bot | `scripts/novo-cliente.mjs`, `scripts/novo-bot.mjs`, `clientes/_modelo/config.js`, `ramos/_modelo/instrucoes.md` | `npm run novo-cliente -- <slug> --bot <id>`; `npm run novo-bot -- <id> --ramo "<ramo>"`; guias em `docs/clientes.md` e `docs/instrucoes-bot.md` |
 | Testes | `test/*.test.mjs` | `node:test`, conversas simuladas sem a Meta, incluindo isolamento entre dois clientes |
 
 Variáveis (só nomes): gerais `WHATSAPP_TOKEN`, `VERIFY_TOKEN`, `APP_SECRET`, `WHATSAPP_API_VERSION` (opcional, padrão `v25.0`), `KV_REST_API_URL`/`KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_*`); por cliente `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (opcional), `WA_TOKEN__<SLUG>` (opcional). O cliente `distribuidora-teste` aceita também os nomes antigos `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`.
@@ -189,9 +192,25 @@ O motor traz **textos padrão** (os de hoje em `fluxo.js`) com marcadores (`{loj
 
 ### 4.3 Estrutura de pastas alvo
 
-> Estrutura real hoje (dez/2026), dentro de `bots/distribuidora/`: `api/` (webhook, painel), `lib/` (clientes, fluxo, textos,
-> horario, tempo, store, wa, log), `clientes/` (`index.js`, `_modelo/config.js`, `distribuidora-teste/config.js`), `scripts/`
-> (novo-cliente), `public/` (só `robots.txt`), `test/`. O desenho abaixo continua sendo o alvo.
+> Estrutura real hoje (06/12/2026), dentro de `bots/distribuidora/` (continua sendo a unidade de deploy do mesmo projeto
+> Vercel):
+>
+> ```
+> api/          webhook.js, painel.js, conversas.js                       (núcleo: igual para todos)
+> lib/          fluxo, textos, horario, tempo, store, wa, log, clientes   (núcleo)
+>               instrucoes.js (parser do MD), bots.js (registro), ia.js (IA opcional), registro.js (listas p/ admin)
+> ramos/        <id>/instrucoes.md = BOT (ramo): tom, mensagens, triagem, dados obrigatórios, validações, repasse,
+>               proibido, instruções p/ IA. Hoje: gas-agua. _modelo/ e _exemplo-teste/ não carregam nem publicam.
+> clientes/     <slug>/config.js = CLIENTE (negócio): bot, status, produtos/preços, horário, área, taxa, pagamentos,
+>               nomes das variáveis, textos pontuais, ia. index.js lista os clientes; _modelo/ é o modelo.
+> scripts/      novo-cliente.mjs (--bot obrigatório), novo-bot.mjs
+> public/       só robots.txt (único estático; ramos/ e lib/ = 404)
+> test/         node:test, conversas simuladas (sem Meta, sem Anthropic)
+> ```
+>
+> Três camadas: núcleo (código) → bot (MD por ramo, vários clientes podem usar o mesmo) → cliente (config). Texto final:
+> config do cliente > MD do bot > padrão do motor. Detalhes e limites: `docs/instrucoes-bot.md`. O desenho abaixo
+> continua sendo o alvo para a separação de pastas (`motor/`), ainda não feita.
 
 ```
 motor/                      # o código único (um projeto Vercel aponta para cá)

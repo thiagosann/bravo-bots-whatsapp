@@ -2,6 +2,8 @@
 
 > Motor multi-cliente em `bots/distribuidora/` (um deploy na Vercel, projeto `bot-distribuidora-teste`, atende vários números).
 > Cada cliente = uma pasta `clientes/<slug>/config.js` + algumas variáveis na Vercel. Nenhum código novo.
+> Cada cliente usa um **bot** (ramo) treinado em Markdown: `ramos/<id>/instrucoes.md` (tom, triagem, mensagens, repasse).
+> O cliente guarda os dados do negócio; o bot guarda o jeito de atender. Formato do bot: `instrucoes-bot.md`.
 > Regras do CLAUDE.md valem aqui: credencial só na Vercel (quem cola é o Thiago), nada para cliente real sem o OK do Thiago,
 > nada pago sem aprovação, fato da Meta só com fonte oficial (o que não tem fonte está marcado [A CONFIRMAR]).
 
@@ -13,22 +15,29 @@
   `test/clientes.test.mjs`). Para cliente que exigir isolamento total (e para o escritório Caio Medeiros), usar
   deploy próprio (`arquitetura.md` §4.5 e §4.6).
 
-## 1. Criar a configuração
+## 1. Escolher (ou treinar) o bot
+Bots disponíveis: as pastas de `bots/distribuidora/ramos/` (hoje: `gas-agua`, status `teste`). Ramo novo:
+`npm run novo-bot -- <id> --ramo "<ramo>"` e seguir `instrucoes-bot.md` §4.
+
+## 1.1 Criar a configuração
 ```
 cd bots/distribuidora
-npm run novo-cliente -- pizzaria-centro "Pizzaria Centro"
+npm run novo-cliente -- pizzaria-centro --bot gas-agua "Pizzaria Centro"
 ```
-Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo/config.js`) e registra o cliente em
-`clientes/index.js`. Edite a cópia:
+Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo/config.js`, já com `bot`, `ativo: false`
+e `status: "teste"`) e registra o cliente em `clientes/index.js`. `--bot` é obrigatório; bot inexistente ou com MD
+inválido = recusa. Edite a cópia:
 
 | Campo | O que preencher |
 |---|---|
 | `ativo` | nasce `false` (OBS-27): o bot não atende e o painel não abre. Mude para `true` só depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago |
+| `status` | `"teste"` (padrão) ou `"producao"`. Produção só com o OK do Thiago, e o bot também tem de estar `producao` (senão a config é recusada) |
+| `bot` | id do bot (pasta em `ramos/`). Bot inexistente ou inválido = cliente recusado na carga |
 | `nome` | nome mostrado ao cliente final e no painel |
 | `fuso` | fuso do negócio (`America/Fortaleza`, `America/Sao_Paulo`...) |
-| `produtos` | id, nome, preço (só os 9 primeiros aparecem na lista do WhatsApp); `apelidos` opcionais |
-| `pagamentos` | 1 a 3 formas (`troco: true` pergunta o troco; id `pix` mostra a chave) |
-| `entrega` | `taxa` (R$), `previsao` (texto), `area` (opcional, texto mostrado na pergunta do endereço) |
+| `produtos` | id, nome, preço (só os 9 primeiros aparecem na lista do WhatsApp); `apelidos` opcionais. Só exigido se o bot tem a etapa `produto` |
+| `pagamentos` | 1 a 3 formas (`troco: true` pergunta o troco; id `pix` mostra a chave). Só exigido se o bot tem a etapa `pagamento` |
+| `entrega` | `taxa` (R$), `previsao` (texto), `area` (opcional, texto mostrado na pergunta do endereço). Só exigido com `produto` |
 | `horario` | faixas por dia e `aceitarAgendado` (padrão: aceita e avisa "será entregue a partir das HH:MM"); sem o bloco = 24 h |
 | `modeloAviso` | nome e idioma do modelo aprovado na Meta (padrão `aviso_novo_pedido`, `pt_BR`); `null` desliga |
 | `retencaoDias` | prazo dos dados pessoais nos pedidos (combinar no contrato; padrão 90) |
@@ -36,10 +45,11 @@ Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo
 | `retencaoConversasDias` | prazo do histórico das conversas, contado da última atividade (padrão 30; proposta a aprovar; 1 a 365) |
 | `privacidade` | contato do responsável e link da política (aparecem no aviso de privacidade) |
 | `limites` | opcional (N-3): `{ msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 }` por contato (esses são os padrões) |
-| `textos` | só os textos que mudam (lista em `lib/textos.js`) |
+| `textos` | só os textos que este cliente quer diferentes dos do bot (mesmas chaves do MD; lista em `instrucoes-bot.md` §3.4 e `lib/textos.js`). Chave desconhecida = recusa |
+| `ia` | `{ ativa: false }` (padrão). `true` só com `IA_ATIVA`/`ANTHROPIC_API_KEY` na Vercel e valor aprovado pelo Thiago (`instrucoes-bot.md` §5) |
 | `env` | **nomes** das variáveis da Vercel (já vêm preenchidos pelo script) |
 
-Rode `npm test`: o teste `config dos clientes do repositório é válida` acusa campo errado.
+Rode `npm test`: o teste `config dos clientes do repositório é válida` acusa campo errado (e "bots do repositório" acusa MD do bot inválido).
 
 ## 2. Variáveis na Vercel (só os nomes; quem cola os valores é o Thiago)
 Vercel › projeto `bot-distribuidora-teste` › Settings › Environment Variables. Para o slug `pizzaria-centro` o sufixo é `PIZZARIA_CENTRO`:
