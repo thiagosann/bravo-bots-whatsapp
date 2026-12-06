@@ -9,6 +9,7 @@
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "novo-cliente": "node scripts/novo-cliente.mjs",
-    "novo-bot": "node scripts/novo-bot.mjs"
+    "novo-bot": "node scripts/novo-bot.mjs",
+    "deploy:teste": "NODE_USE_ENV_PROXY=1 node scripts/deploy-teste.mjs --ir"
   }
 }
