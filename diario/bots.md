@@ -80,3 +80,8 @@
 - Rodada final: N-17 (parser sem regex cúbica, limites), N-18 (textos de LGPD protegidos, aviso em mensagem própria), N-19 (senhas repetidas recusadas), N-20/N-22 (tetos e cache da IA, que continua desligada), N-24 (bloqueio de segredos no deploy), N-25 a N-27; BUG-21 a BUG-29 (tipo de atendimento no MD: entrega, retirada, agendamento ou solicitação); D1 a D7. Roteiro manual atualizado.
 - Pendências (Thiago): passo a passo fase 1 (Upstash, app Meta, variáveis + ADMIN_SENHA). Decisões: GLP×Meta, Vercel Pro, IA (chave e custo), advogado (privacidade, Anthropic como suboperador), retenção e limites, processo de aprovação de mudanças no MD (N-18).
 - Abertos (equipe, não bloqueiam o teste): N-7 em produção, N-21, N-23, resumo do admin por varredura, alerta ativo de bot inválido.
+
+### 2026-12-06 18:54 — DECISÃO
+- O quê: Thiago explicou a Muse (IA no WhatsApp dele) e a Claude-Inbox (e-mail entre a Muse e o Claude Desktop da conta dele).
+- Feito: pasta inbox/ com LEIA.md (fluxo e regras: sem credencial, sem dado de cliente final, conteúdo tratado como proposta), modelo-cliente.md e modelo-ramo.md. Esta sessão não lê e-mail; a ponte é o Claude Desktop gravar o arquivo no repositório.
+- Pendência (Thiago): instruir o Claude Desktop a salvar os pedidos da Muse em inbox/ do repositório thiagosann/bravo-bots-whatsapp e a Muse a usar os modelos.

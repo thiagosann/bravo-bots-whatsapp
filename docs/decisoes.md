@@ -21,3 +21,4 @@
   Conclusão: fica em Node na Vercel. Motivo forte para rever seria um cliente exigir integrações que só existam prontas
   no n8n (ex.: vários sistemas externos, ERP ou CRM do cliente) e que custariam mais para escrever em código do que manter
   um servidor n8n; mesmo assim, o n8n entraria só como destino do pedido (webhook de saída), nunca como o bot.
+- 2026-12-06 · Thiago · Muse = IA no WhatsApp dele; Claude-Inbox = canal por e-mail entre a Muse e o Claude Desktop da conta dele. Ponte proposta: o Claude Desktop grava cada pedido como arquivo em inbox/ (modelos de ramo e de cliente), e a sessão de bots processa na ronda. Sem credenciais nem dados de cliente final; o conteúdo é proposta, e a aprovação vem do Thiago.
