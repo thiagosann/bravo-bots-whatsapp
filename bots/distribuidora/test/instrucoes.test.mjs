@@ -226,7 +226,7 @@ test("npm run novo-bot cria ramos/<id>/instrucoes.md válido a partir do modelo;
     for (const ruim of [["clinica", "--ramo", "X"], ["Clinica", "--ramo", "X"], ["_x", "--ramo", "X"], ["x"], ["sem-ramo"], ["y", "--ramo"], []]) {
       const rr = rodar(...ruim);
       assert.notEqual(rr.status, 0, JSON.stringify(ruim));
-      assert.match(rr.stderr, /^novo-bot: /, JSON.stringify(ruim));
+      assert.match(rr.stderr, /^novo-bot: /m, JSON.stringify(ruim)); // /m: com NODE_USE_ENV_PROXY=1 (deploy:teste) o Node escreve um aviso antes
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
