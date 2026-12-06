@@ -5,7 +5,7 @@
 > Fontes da Meta: `docs/integracoes.md` (todas oficiais, consultadas em 01/12/2026).
 
 Projeto na Vercel: **bot-distribuidora-teste** (time Bravo Home) · Settings › Environment Variables.
-Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste` (use sempre o endereço completo; `/painel` sozinho não abre nada). Conversas: `/painel/distribuidora-teste/conversas`.
+Endereços: admin `https://bot-distribuidora-teste.vercel.app/admin` (visão de todos os bots e clientes + checklist de integração) · webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · painel `https://bot-distribuidora-teste.vercel.app/painel/distribuidora-teste` (use sempre o endereço completo; `/painel` sozinho não abre nada). Conversas: `/painel/distribuidora-teste/conversas`.
 
 ---
 
@@ -32,6 +32,7 @@ Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · 
 | `DISTRIBUIDORA_WA` | celular(es) que recebem os pedidos, só números com 55 e DDD, separados por vírgula (ex.: `5588999990000`) |
 | `PAINEL_SENHA` | senha do painel, **20 caracteres ou mais** (menor que isso o painel recusa: "senha fraca") |
 | `PIX_CHAVE` | opcional: chave Pix mostrada ao cliente |
+| `ADMIN_SENHA` | senha do painel admin da Bravo, **20+ caracteres** e **diferente** de `PAINEL_SENHA` |
 
 - [ ] Avisar na sessão de bots: **"variáveis coladas"**. A gente republica (as variáveis só valem depois de uma nova publicação).
 
@@ -40,6 +41,7 @@ Endereços: webhook `https://bot-distribuidora-teste.vercel.app/api/webhook` · 
 - [ ] Em Webhook fields, **Subscribe** no campo **messages**.
 
 ### 5. Testar
+- [ ] Abrir `/admin` (usuário qualquer, senha = `ADMIN_SENHA`) › Clientes › `distribuidora-teste`: o checklist deve estar todo ✅ (o que estiver ❌ diz o que fazer e onde).
 - [ ] Do seu celular cadastrado, mande "oi" para o número de teste e faça um pedido completo.
 - [ ] Conferir: pedido chega no(s) celular(es) de `DISTRIBUIDORA_WA` e aparece no painel (usuário = seu nome, que aparece como atendente; senha = `PAINEL_SENHA`).
 - [ ] Testar o painel de conversas: pedir "atendente" pelo celular, abrir o link do aviso, **Assumir**, responder, **Devolver ao robô**.
@@ -94,3 +96,22 @@ Serve para o aviso chegar à equipe mesmo quando o celular da equipe não falou 
 
 ## Novos clientes
 Cada cliente novo: dados do passo 10 + um número (passo 7) + uma variável ou duas na Vercel. O passo a passo técnico fica em `docs/clientes.md`.
+
+---
+
+## Integrar um cliente novo (depois do primeiro)
+
+Tudo do lado do código já está pronto: o motor atende vários clientes, cada um com o **bot** do seu ramo (treinado em `ramos/<bot>/instrucoes.md`) e a **config** do negócio (`clientes/<slug>/config.js`). O que falta é sempre manual seu:
+
+1. **Mande à equipe os dados do negócio:** nome, ramo (qual bot: hoje só `gas-agua`; outro ramo = a equipe treina um bot novo), produtos e preços, horário, área/taxa, pagamentos, chave Pix, celulares da equipe que recebem os avisos.
+   - Alternativa: abra `/admin/novo-cliente`, preencha e mande o arquivo gerado. A equipe faz o commit e publica (o repositório é a fonte).
+2. **Número:** chip novo, sem WhatsApp instalado › Meta › WhatsApp Manager › **Add phone number** › nome de exibição › código por SMS/ligação. Anote o **Phone number ID**.
+3. **Variáveis na Vercel** (Settings › Environment Variables › Production). `<SLUG>` = slug do cliente em maiúsculas, com `_` no lugar de `-` (o `/admin/clientes/<slug>` mostra os nomes exatos):
+   - `WA_PHONE_ID__<SLUG>`: Phone number ID do passo 2
+   - `EQUIPE_WA__<SLUG>`: celulares da equipe do cliente (55 + DDD + número, separados por vírgula)
+   - `PAINEL_SENHA__<SLUG>`: senha do painel desse cliente (20+ caracteres, única)
+   - opcionais: `PIX_CHAVE__<SLUG>`, `WA_TOKEN__<SLUG>` (só se o número estiver em outra conta da Meta)
+4. **Webhook:** se o número está na mesma conta/app da Meta, nada a fazer (o mesmo webhook atende todos). Se for outra conta: Meta › WhatsApp › Configuration › mesma URL e `VERIFY_TOKEN`, campo **messages**.
+5. **Modelo de mensagem** `aviso_novo_pedido` aprovado na conta desse número (passo 9).
+6. **Avise "cliente X pronto"**: a equipe ativa o cliente (`ativo: true`), publica e confere o checklist no `/admin/clientes/<slug>`.
+7. **Teste** do seu celular no número novo (roteiro em `docs/testes/plataforma.md`) e **seu OK** para liberar (`status: "producao"`).
