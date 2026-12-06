@@ -486,3 +486,148 @@ Todos os itens precisam estar marcados **e** o Thiago precisa dar o OK (regra 2)
 - [ ] Plano de atendimento humano definido: quem responde ao cliente, em qual número e em que horário (OBS-13); a equipe sabe que o robô fica em silêncio até o cliente mandar "menu" e que "cancelar" tira o cliente do modo humano.
 - [ ] Equipe treinada em 15 minutos: abrir o painel (`/painel/<slug>`), mudar status ("Saiu" e "Entregue" avisam o cliente; "Cancelar" não), ver pedidos agendados do dia anterior (BUG-04), o que é "apagar meus dados" e o que fazer.
 - [ ] Período de teste assistido (ex.: 1 dia com acompanhamento) e plano de volta (desligar o webhook ou `ativo: false`, e atender como hoje).
+
+## 9. Plataforma (MD, admin, integração)
+
+Rodada de QA de 2026-12-06 (`qa-bots`), código na versão 0.6.0 (commit `62c6516`): bots treinados por Markdown, etapas genéricas `pergunta`/`escolha`, IA opcional desligada, painel `/admin`, `/api/saude`, `npm run novo-bot` e `npm run novo-cliente -- <slug> --bot <id>`. **Nenhum código foi alterado.** `npm test` no repositório: 177 testes, 177 verdes.
+
+Método: scripts descartáveis em `/tmp/claude-0/-home-user-bravo-bots-whatsapp/a07c7ba9-695f-5e1c-b0f9-7febb186de26/scratchpad/qa2/` (`a.mjs` regressão do gas-agua, `b*.mjs` bot novo, `c.mjs` MD com erro, `e.mjs`/`f.mjs`/`k.mjs` admin), todos sobre uma **cópia** da pasta `bots/distribuidora` (o repositório não foi tocado), com `test/ajuda.mjs` (Redis em memória, Meta simulada, relógio fixo quarta 10:00 Fortaleza, variáveis fictícias). Resultado: **OK** = comportamento esperado; **FALHOU** = diverge do esperado (ver BUG-nn). Colunas "Auto" = já coberto por `npm test`; "Cel." = só vale no celular.
+
+Observação: o cabeçalho deste arquivo (versão 0.3.0, 80 testes) e o CT-180 (comando sem `--bot`) são anteriores à plataforma; valem os números desta seção.
+
+### 9.1 Regressão: o fluxo `gas-agua` vindo do MD continua igual (amostra de 24 verificações de 20 casos principais)
+
+Os CT originais ficam como estão (seções 2.x); aqui o resultado de repetir a amostra depois da troca do roteiro fixo pelo MD (`ramos/gas-agua/instrucoes.md`).
+
+| Nº | Caso original | Entrada resumida | Resultado esperado | Resultado 06/12 | Auto | Cel. |
+|---|---|---|---|---|---|---|
+| CT-201 | CT-01 | "oi" > Gás P13 > [2] > Não > endereço > "casa azul" > Cartão > Pode usar > Confirmar | Saudação com nome do cliente, aviso de privacidade e lista; total R$ 220,00; resumo; "Pedido #N recebido"; aviso à equipe; 1 pedido com 1 item | OK | sim | sim |
+| CT-202 | CT-02, CT-06 | Gás P13 [2] + Água 20 L "3", Pix sem `PIX_CHAVE` | Total R$ 262,00; confirmação diz que o Pix é feito na entrega | OK | sim | não |
+| CT-203 | CT-10, CT-22 (BUG-01) | Resumo > Corrigir > Endereço > "voltar" > (continua) | Volta à lista do Corrigir sem apagar o endereço antigo; não dá para confirmar sem endereço | OK | sim | sim |
+| CT-204 | CT-18 (BUG-02) | Dinheiro, troco 300 > Corrigir > Produtos > 2x Gás P45 | O troco de R$ 300 deixa de servir (total sobe) e o bot pergunta de novo; resumo não aparece antes | OK | sim | não |
+| CT-205 | CT-12 | "voltar" depois da quantidade | Repete a pergunta da etapa anterior; "voltar" nunca vira valor | OK | sim | sim |
+| CT-206 | CT-14 | [Cancelar] no resumo | "Pedido cancelado..." | OK | sim | sim |
+| CT-207 | CT-15 | "quero cancelar" na quantidade | Cancela | OK | sim | sim |
+| CT-208 | CT-30 a 34 | Produto digitado: "gás" (ambíguo), "agua", "p13", "botijão", "2", "a" | "gás" mostra as opções; "agua", "p13" e "botijão" chegam à quantidade; "2" diz "Primeiro escolha o produto"; "a" não acha | OK | sim | sim |
+| CT-209 | CT-35, CT-36 | Quantidade "3", "3x" / "0", "21", "dois" | As duas primeiras avançam; as três últimas repetem a pergunta | OK | sim | sim |
+| CT-210 | CT-39 a 43 | Troco: "300", "R$ 250,00", "200", "duzentos", "220", "1.000", "n", "sim" (total 220) | 300, 250 e 1.000 aceitos; 200 recusado (menor); "duzentos" e "sim" recusados; 220 = valor exato, recusado; "n" = sem troco | OK | sim | sim |
+| CT-211 | CT-50, CT-51 | Endereço "abc", "Centro", "12345678", "oi tudo bem", "aaaaaaaa" | Todos recusados com "Preciso do endereço completo" | OK | sim | sim |
+| CT-212 | CT-52 | Localização no passo do endereço | Aceita e segue para a referência | OK | sim | **sim** |
+| CT-213 | CT-56 | Referência "pular", "não", "sem referência" | Segue para o pagamento | OK | sim | sim |
+| CT-214 | CT-70 a 72 | Lista > Falar com atendente; "oi"; "menu" | Equipe avisada; robô em silêncio; "menu" devolve a saudação | OK | sim | sim |
+| CT-215 | CT-73, CT-74 | "atendente", "humano", "pessoa", "falar com o atendente", "quero falar com uma pessoa" no pagamento; "atendente" como 1ª mensagem | Equipe avisada em todos | OK | sim | sim |
+| CT-216 | CT-80 | Sessão apagada e botão [Confirmar] antigo | Aviso de pedido expirado e recomeço | OK (sessão apagada por script; a expiração real de 2 h só no Redis) | parcial | **sim** |
+| CT-217 | CT-82 | Mesma mensagem (mesmo `id`) duas vezes | A segunda não gera resposta | OK | sim | não |
+| CT-218 | CT-84 | Mensagem vinda do número da equipe | Ignorada, sem resposta | OK | sim | **sim** |
+| CT-219 | CT-86 | Áudio no passo da quantidade/produto | "Não entendi essa mensagem" e repete a pergunta | OK | sim | **sim** |
+| CT-220 | CT-91 | [Confirmar] três vezes ao mesmo tempo | 1 pedido só | OK | sim | **sim** |
+| CT-221 | CT-101, CT-106 | Quarta 22:00 (fechado): "oi" e pedido completo | Avisa que está fechado, aceita pedido agendado e a confirmação diz "a partir das HH:MM" | OK | sim | **sim** |
+| CT-222 | CT-124, CT-125, CT-128 (BUG-05, BUG-06) | Pedido novo feito; "Apagar meus dados!" (com ponto) > [Sim, apagar] | Pede confirmação; pedido em aberto fica pendente ("ainda precisa do seu nome, telefone e endereço") e não é anonimizado na hora | OK | sim | sim |
+| CT-223 | CT-129 | Pedido em andamento > "apagar meus dados" > [Não] | Nada é apagado e o pedido continua | OK | sim | não |
+
+Resumo 9.1: 23 casos, 23 OK. Pendente só no celular: o que a coluna "Cel." marca em negrito (localização real, expiração real, mensagem da equipe com o `from` real, áudio real, toque triplo real, horário real).
+
+### 9.2 Bot novo e cliente novo (criados numa cópia da pasta)
+
+Bot `salao` criado com `npm run novo-bot -- salao --ramo "Salão de beleza" "Bot do Salão"`, cliente `salao-bela` com `npm run novo-cliente -- salao-bela --bot salao "Salão Bela"`. O MD foi editado só com etapas genéricas: `servico (escolha, 5 opções)`, `dia (pergunta, min 3)`, `periodo (escolha, 2 opções)`, `nome`, `confirmar`; `## Dados obrigatórios` com os três ids.
+
+| Nº | Entrada | Resultado esperado | Resultado 06/12 | Auto | Cel. |
+|---|---|---|---|---|---|
+| CT-230 | `npm run novo-bot -- salao --ramo "..." "Bot do Salão"` | Cria `ramos/salao/instrucoes.md` (status teste, versão 0.1.0) que já passa no parser; mostra os próximos passos | OK | sim (instrucoes.test) | não |
+| CT-231 | `novo-bot` sem `--ramo`; id "Salao2"; id que já existe | Recusa com `novo-bot: <motivo>` e não cria nada | OK | sim | não |
+| CT-232 | `npm run novo-cliente -- salao-bela --bot salao "Salão Bela"` | Cria `clientes/salao-bela/config.js` (`bot: "salao"`, `ativo: false`, `status: "teste"`), registra no `index.js`, lista as variáveis `WA_PHONE_ID__SALAO_BELA`, `EQUIPE_WA__...`, `PAINEL_SENHA__...` | OK | sim (novo-cliente.test) | não |
+| CT-233 | `novo-cliente` sem `--bot`; com `--bot naoexiste` | Recusa com mensagem que diz o que fazer ("crie com npm run novo-bot") | OK | sim | não |
+| CT-234 | Cliente `ativo: true` com as 3 variáveis; "oi" > "manicure" (texto) > "sexta" > [Tarde] > [Pode usar] > [Confirmar] | Saudação com `{loja}`, pergunta de cada etapa na ordem do MD, resumo com `📝 Serviço / Dia / Período` e nome, "Solicitação #1 registrada", aviso à equipe "NOVA SOLICITAÇÃO #1" com `• Serviço: Manicure ...` e `wa.me/<telefone>` | OK | sim (ramo-generico.test, outro ramo) | sim |
+| CT-235 | Na escolha: "3" (número da opção), "ok" (fora das opções), áudio; "voltar" | "3" escolhe a 3ª opção; "ok" e áudio repetem a pergunta com "Escolha uma das opções abaixo" / "Não entendi"; "voltar" volta uma etapa | OK (exceto "voltar" na 1ª pergunta, ver BUG-27) | parcial | sim |
+| CT-236 | No resumo: [Corrigir] > Serviço > "corte" | Lista de correção com Nome, Serviço, Dia, Período; resumo volta com o resto igual | OK | sim | não |
+| CT-237 | "cancelar", "atendente" (aviso com link da conversa), "menu", "apagar meus dados" > [Sim], "cadê meu pedido" sem pedido, mensagem do número da equipe | Comandos do núcleo funcionam igual ao gas-agua; equipe ignorada; `semPedido` do MD ("solicitação") | OK | sim | sim |
+| CT-238 | Bot criado e **não editado** (modelo com `assunto`, `descricao`, `nome`) apontado por cliente `obra-ok` | Conversa completa até a solicitação; aparece no painel `/painel/obra-ok` | OK | não | não |
+| CT-239 | Bot sem entrega: textos de LGPD, status e painel | Sem menção a entrega, endereço ou "pedido" | **FALHOU** (BUG-23, BUG-24) | não | sim |
+| CT-240 | `npm test` depois de `novo-bot` e `novo-cliente` válidos (o passo manda "npm test tem de passar") | 177 verdes | **FALHOU**: 176 de 177; falha `novo-cliente.test.mjs` (BUG-21) | sim | não |
+
+### 9.3 MD com erro (45 variações aplicadas ao MD do `salao`)
+
+O parser (`lerInstrucoes`) e a carga (`lib/bots.js`) foram testados com cada erro isolado. Em todos os OK abaixo a mensagem diz o arquivo, a linha (quando existe) e o que fazer.
+
+| Nº | Variação | Resultado 06/12 |
+|---|---|---|
+| CT-245 | Estrutura: linha `chave: texto` sem `- `; seção desconhecida ("## Extras"); seção repetida; falta Tom, Dados obrigatórios ou Proibido; Triagem sem `confirmar`; `confirmar` fora do fim; `confirmar` repetido; sem cabeçalho; arquivo vazio; id com maiúscula; versão "1"; status "prod"; campo extra no cabeçalho | OK: ex.: `ramos/salao/instrucoes.md (linha 90): seção desconhecida "## Extras" (aceitas: Tom, Mensagens, ...)` |
+| CT-246 | Etapas genéricas: id repetido; id igual a etapa do motor (`nome`, `produto`); tipo "(data)"; escolha sem `opcoes`, com 1 e com 11 opções, com opção repetida, título > 24 (lista) ou > 20 (3 botões); atributo desconhecido; `min` > `max`; `max` > 1000; `formato: data`; `opcoes` em pergunta; `rotulo` > 24; pergunta sem texto | OK |
+| CT-247 | Dependências: `quantidade`, `mais` ou `pagamento` sem `produto` | OK ("`pagamento` precisa da etapa `produto`") |
+| CT-248 | Dados obrigatórios sem etapa ou desconhecido; Repasse sem `palavras`/`frases`; `escolhas` com opção que não existe; validação desconhecida ou não numérica | OK |
+| CT-249 | Tolerâncias do formato: CRLF, BOM, título sem acento e em minúscula, atributo com 4 espaços de recuo, `endereco` sem `produto` | OK, aceitos (documentado, e o que o doc diz) |
+| CT-250 | Chave de mensagem com acento (`- saudação: ...`) | **FALHOU** (BUG-25): erro enganoso "item sem chave: texto" |
+| CT-251 | Marcador inexistente (`- saudacao: Olá {cliente}`, `{n}` na saudação, `{produto}` numa pergunta genérica) | **FALHOU** (BUG-22): aceito, e o cliente recebe "Olá {cliente}" literal |
+| CT-252 | Pergunta com 2.000 caracteres numa escolha; mensagem de 5.000 caracteres | **FALHOU** (BUG-29): aceito; o envio corta em 1024 (botões/lista) ou 4096 (texto) sem aviso |
+| CT-253 | MD inválido já no ar (cliente `salao-bela` aponta para ele) | OK: bot fora do registro, número em silêncio (resposta 200 sem mensagem; log só `bot_invalido`), `/admin/bots` mostra o erro (arquivo e linha, escapado), `/admin` mostra "Bot com erro de carga", `npm test` acusa o erro em 2 testes ("bots do repositório" e "config dos clientes do repositório", com arquivo e linha). Ressalva BUG-26 (checklist culpa a config do cliente, não o MD) |
+
+### 9.4 Painel admin (`/admin`), variáveis simuladas
+
+Variáveis fictícias com valores marcadores ("SEGREDO_TOKEN_ZZ1" etc.) para `WHATSAPP_TOKEN`, `VERIFY_TOKEN`, `APP_SECRET`, `ADMIN_SENHA`, `PIX_CHAVE`, `WA_PHONE_ID__SALAO_BELA` e senhas de painel; um pedido real feito antes com nome "Joana Dadospessoais", endereço "Rua Segredinho, 99" e referência.
+
+| Nº | Entrada | Resultado esperado | Resultado 06/12 | Auto | Cel. |
+|---|---|---|---|---|---|
+| CT-260 | `/admin` sem senha; senha errada; 11 erradas seguidas do mesmo IP; senha certa de outro IP | 401; 401; 11ª = 429 (a certa também fica bloqueada no IP); outro IP abre (200) | OK | sim | não |
+| CT-261 | `/admin` sem `ADMIN_SENHA` definida | 401 igual a senha errada, sem dica | OK | sim | não |
+| CT-262 | Senha do admin em `/painel/distribuidora-teste`; POST do gerador sem token CSRF | 401 (a senha do admin não abre dados de cliente); 403 | OK | sim | não |
+| CT-263 | `/admin` (visão geral) | Contadores de bots e clientes; "Configuração geral" lista só o que falta (sem Redis: Redis ❌); alerta por cliente: variável faltando (nome exato), senha do painel fraca, equipe vazia | OK | sim | não |
+| CT-264 | `/admin/clientes/salao-bela` (incompleto: falta `EQUIPE_WA__SALAO_BELA`, senha do painel com 5 caracteres, sem webhook, privacidade vazia) | ❌ em equipe, senha 20+, webhook, privacidade, Redis; cada ❌ com onde fazer e o NOME da variável; "5 pendência(s)" | OK | sim | não |
+| CT-265 | Checklist de cliente completo (todas as variáveis, senha 24 caracteres, Redis, webhook com hora, privacidade preenchida) | Nenhum ❌ (só ⚪ opcionais e o "Status") | OK (função `checklist`, HTML sem Redis real) | sim | **sim** |
+| CT-266 | Cliente com bot inexistente; cliente em produção com bot em teste | ❌ "Bot válido e com status compatível" com a instrução | OK | sim | não |
+| CT-267 | Procurar nas 6 telas do admin: valores marcadores das variáveis, senhas, `phone_number_id`, número da equipe, nome, telefone, endereço e referência do pedido | Nenhum aparece (só "sim/não", tamanho de senha e agregados) | OK (as palavras "curta" e "verif" que o filtro achou são texto fixo das instruções) | sim | não |
+| CT-268 | `/admin/novo-cliente`: "Mercadinho Do Zé" + `gas-agua` (Pix, 1 dia); "Salão Nova Era" + `salao`; bot oculto `_exemplo-teste` | Arquivo baixado carrega (`import`) e passa em `validarCliente`; o do `salao` sai sem `produtos`/`pagamentos`; bot que não está na lista = 400; nada é gravado | OK | sim | não |
+| CT-269 | `GET /api/saude` | 200 `{"ok":true,"versao":"0.6.0","commit":null}` (sem commit fora da Vercel); sem nome de cliente | OK | sim | **sim** (no ar o `commit` vem preenchido) |
+| CT-270 | `/admin` com um bot inválido e cliente que aponta para ele | Faixa "Bot com erro de carga: salao" e "configuração inválida (1 erro)" no cliente | OK | sim | não |
+
+### 9.5 Documentação seguida como primeira vez
+
+| Nº | Documento | Resultado 06/12 |
+|---|---|---|
+| CT-275 | `docs/clientes.md` §0.1 a §4 | Passos executáveis; ressalvas D1 a D3 abaixo |
+| CT-276 | `docs/instrucoes-bot.md` §3 e §4 | Tabelas de chaves e marcadores batem com `lib/instrucoes.js` e `lib/textos.js` (47 chaves, nenhuma a mais ou a menos); ressalvas D6 e D7 |
+| CT-277 | Nomes de variável: docs × código × admin | Iguais para os clientes novos (`WA_PHONE_ID__<SLUG>` etc.); divergência só no cliente `distribuidora-teste` (D2) |
+| CT-278 | Referências a arquivos e seções (`seguranca.md` §4, `integracoes.md` §1.2/1.3/1.5/1.8, `arquitetura.md` §4.5/4.6, `LEIA.md`) | Nenhum link quebrado; único arquivo citado que não existia, `docs/testes/plataforma.md`, foi criado nesta rodada |
+
+### 9.6 BUGs novos (BUG-21 em diante)
+
+Gravidade como na seção 4: **bloqueia** = não entregar antes de corrigir; **importante** = corrigir antes de depender; **menor** = pode ir depois.
+
+| Id | Gravidade | Resumo |
+|---|---|---|
+| BUG-21 | **bloqueia** | `test/novo-cliente.test.mjs` compara a lista de clientes do repositório com `["distribuidora-teste","pizzaria-centro"]`: depois de registrar o 1º cliente real, `npm test` falha e `npm run deploy:teste` (que roda os testes antes) não publica |
+| BUG-22 | importante | Marcador desconhecido no MD (`{cliente}`, `{Loja}`, `{n}` na saudação) é aceito e chega ao cliente final escrito literalmente |
+| BUG-23 | importante | Aviso de privacidade e "apagar meus dados" padrão falam de "entregar", "endereço" e "pedido"; em bot sem entrega (salão, orçamento) o texto de LGPD não é verdadeiro e o modelo de bot/doc não mandam sobrescrever |
+| BUG-24 | importante | Painel mostra os botões "Saiu para entrega"/"Entregue" também para solicitações, e o cliente recebe "Seu pedido saiu para entrega!" (`statusSaiu` padrão); o rótulo do botão não é configurável e o modelo de bot não traz `statusSaiu`/`statusEntregue` |
+| BUG-25 | menor | Chave de mensagem com acento (`saudação`) dá o erro enganoso "item sem chave: texto" em vez de "chave de mensagem desconhecida" |
+| BUG-26 | menor | Checklist de cliente cujo bot está com MD inválido diz em "Configuração válida" que o erro está em `clientes/<slug>/config.js`; o log do webhook é só `cliente_desconhecido` |
+| BUG-27 | menor | "voltar" na 1ª pergunta: bot genérico responde "Escolha uma das opções abaixo" e repete; gas-agua responde 'Não encontrei "voltar" entre os produtos' (o CT-12 diz "repete o menu"; já era assim antes do MD) |
+| BUG-28 | menor | `npm run novo-cliente --bot <bot sem produto>` cria config com "Produto exemplo", pagamentos e entrega que o bot não usa e manda "editar produtos"; o gerador do admin já adapta ao bot |
+| BUG-29 | menor | Texto de pergunta/mensagem acima do limite do WhatsApp (1024 em botões e lista, 4096 em texto) passa no parser e é cortado em silêncio no envio |
+
+#### Passos para reproduzir
+
+- **BUG-21.** Numa cópia: `npm run novo-bot -- salao --ramo "Salão"`, `npm run novo-cliente -- salao-bela --bot salao "Salão Bela"`, `npm test`. Obtido: 176 verdes, 1 falha ("npm run novo-cliente cria clientes/<slug>/config.js válido e registra no índice": esperava 2 clientes, achou 3). O teste copia `clientes/` real e assume que só existe `distribuidora-teste`. Esperado: o teste comparar só o cliente que ele mesmo criou.
+- **BUG-22.** `- saudacao: Olá {cliente}, aqui é a {loja} {n}` e `Qual serviço você quer, {produto}?`; "oi" entrega "Olá {cliente}, aqui é a Salão Bela {n}" e "Qual serviço você quer, {produto}?". Esperado: `lerInstrucoes` recusar marcador que a chave não aceita (a tabela de §3.4 do `instrucoes-bot.md` lista os aceitos).
+- **BUG-23.** Qualquer "oi" a um cliente de bot genérico: "Para entregar, guardamos seu nome, telefone, endereço e pedido por até 90 dias". O bot `salao` não pede endereço. "apagar meus dados" fala em "endereço dos pedidos". Esperado: o `_modelo` trazer `avisoPrivacidade` e `apagarPergunta` para ajustar, e o `instrucoes-bot.md` §4 lembrar disso (e a revisão do `seguranca-bots`).
+- **BUG-24.** Cliente `obra-ok` (bot sem produto): fazer uma solicitação, abrir `/painel/obra-ok`: botões "Saiu para entrega" e "Cancelar". POST de "Saiu para entrega" envia ao cliente "🛵 Seu pedido #1 saiu para entrega! Logo chega aí.". Esperado: rótulo e mensagens vindos do MD/da config quando o bot não tem entrega (ou esconder o botão).
+- **BUG-25.** Linha `- saudação: Olá` na seção Mensagens: "(linha 36): item sem "chave: texto"". Esperado: "chave de mensagem desconhecida "saudação"".
+- **BUG-26.** Quebrar o MD do `salao` e abrir `/admin/clientes/salao-bela`: item "Configuração válida" ❌ com "Corrija clientes/salao-bela/config.js (o npm test aponta o erro)". O item "Bot válido" logo abaixo está certo.
+- **BUG-27.** Gas-agua: "oi" e depois "voltar" = 'Não encontrei "voltar" entre os produtos...'. Bot genérico: "voltar" na 1ª pergunta = "Escolha uma das opções abaixo." mais a pergunta.
+- **BUG-28.** `npm run novo-cliente -- salao-bela --bot salao` e abrir o `config.js`: produtos de exemplo, pagamentos e `entrega`. As "próximas instruções" dizem "edite produtos, preços, pagamentos, horário, entrega".
+- **BUG-29.** Pergunta de `escolha` com 2.000 caracteres passa no parser; `lib/wa.js` corta em 1024 sem log.
+
+### 9.7 O que só dá para testar no celular e o que o automático já cobre (plataforma)
+
+- **O automático (177 verdes) já cobre**: parser do MD e erros, gas-agua vindo do MD, ramo genérico ponta a ponta (`_exemplo-teste`), IA desligada e ligada com `fetch` simulado, listas do admin sem valores, login/limite/CSRF/escape do admin, gerador de config carregado pelo loader, `novo-bot` e `novo-cliente`, `/api/saude`.
+- **Só no celular / no ar** (roteiro curto em `docs/testes/plataforma.md`): webhook verificado e assinado de verdade, carimbo "webhook já recebeu mensagem" no checklist com Redis real, botões e listas reais (rótulos cortados), localização e áudio reais, aviso fora da janela de 24 h, `/admin` pelo navegador do celular (rewrites da Vercel: `/admin/clientes/<slug>` com `?p=&c=`), limite de tentativas pelo IP real (`x-forwarded-for`), cabeçalhos de segurança, `GET /api/saude` com `commit`, cliente novo com 2º número e o checklist ficando todo verde.
+- **Não testado por falta de condição**: IA ligada de verdade (custo a aprovar, nenhuma chamada real); Redis real com o admin (o auto usa Redis em memória e `redis-real.test.mjs` pula sem `redis-server`).
+
+### 9.8 Divergências de documentação encontradas
+
+- **D1.** `docs/passo-a-passo-thiago.md` Fase 1 passo 5 diz que o checklist do `distribuidora-teste` "deve estar todo ✅", mas o item "Aviso de privacidade (N-7)" fica ❌ enquanto `privacidade.contato`/`link` estiverem vazios em `clientes/distribuidora-teste/config.js` (não é variável: só a equipe edita). `docs/clientes.md` §4 passo 0 já diz "nenhum ❌ além dos pendentes".
+- **D2.** Nomes de variável do `distribuidora-teste`: o passo a passo (Fase 1) manda criar `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE` (legados, também em `seguranca.md` e `dados.md`); o checklist do admin manda criar `WA_PHONE_ID__DISTRIBUIDORA_TESTE` etc. Os dois valem (LEIA, "Compatibilidade"), mas quem segue as duas fontes vê nomes diferentes.
+- **D3.** `docs/clientes.md` §0.1 passo 2 diz "colocar o arquivo ... (ou rodar o comando)": o comando é rodado em `bots/distribuidora` (sem `package.json` na raiz) e recusa com "já existe" se o arquivo já foi colocado à mão; o texto não avisa.
+- **D4.** `docs/testes/distribuidora.md`: cabeçalho (v0.3.0, 80 testes) e CT-180 (comando sem `--bot`) desatualizados.
+- **D5.** `docs/passo-a-passo-thiago.md`, seção "Integrar um cliente novo": a numeração 1 a 7 repete a das fases acima e as referências "passo 2" e "passo 9" ficam ambíguas.
+- **D6.** `docs/instrucoes-bot.md` §4 passo 6 manda "copiar `test/ramo-generico.test.mjs`" sem dizer que o teste já registra os bots da pasta `ramos/`; e o passo 7 manda `npm test` sem avisar do BUG-21.
+- **D7.** `docs/instrucoes-bot.md` §3.2 diz que marcadores são "trocados pelo motor" e não diz que um marcador errado fica literal (BUG-22); §4 não manda revisar `avisoPrivacidade`, `apagarPergunta`, `statusSaiu` e `statusEntregue` para bots sem entrega (BUG-23, BUG-24).
