@@ -41,7 +41,7 @@ Endereços: admin `https://bot-distribuidora-teste.vercel.app/admin` (visão de 
 - [ ] Em Webhook fields, **Subscribe** no campo **messages**.
 
 ### 5. Testar
-- [ ] Abrir `/admin` (usuário qualquer, senha = `ADMIN_SENHA`) › Clientes › `distribuidora-teste`: o checklist deve estar todo ✅ (o que estiver ❌ diz o que fazer e onde).
+- [ ] Abrir `/admin` (usuário qualquer, senha = `ADMIN_SENHA`) › Clientes › `distribuidora-teste`: o checklist deve estar ✅ em tudo o que é seu (variáveis, número, webhook). O item "aviso de privacidade com contato/link" fica ❌ até o advogado entregar o texto e a equipe preencher; isso não impede o teste. O `distribuidora-teste` aceita tanto os nomes de variável desta página quanto os novos (`WA_PHONE_ID__DISTRIBUIDORA_TESTE` etc.).
 - [ ] Do seu celular cadastrado, mande "oi" para o número de teste e faça um pedido completo.
 - [ ] Conferir: pedido chega no(s) celular(es) de `DISTRIBUIDORA_WA` e aparece no painel (usuário = seu nome, que aparece como atendente; senha = `PAINEL_SENHA`).
 - [ ] Testar o painel de conversas: pedir "atendente" pelo celular, abrir o link do aviso, **Assumir**, responder, **Devolver ao robô**.
@@ -103,15 +103,15 @@ Cada cliente novo: dados do passo 10 + um número (passo 7) + uma variável ou d
 
 Tudo do lado do código já está pronto: o motor atende vários clientes, cada um com o **bot** do seu ramo (treinado em `ramos/<bot>/instrucoes.md`) e a **config** do negócio (`clientes/<slug>/config.js`). O que falta é sempre manual seu:
 
-1. **Mande à equipe os dados do negócio:** nome, ramo (qual bot: hoje só `gas-agua`; outro ramo = a equipe treina um bot novo), produtos e preços, horário, área/taxa, pagamentos, chave Pix, celulares da equipe que recebem os avisos.
+C1. **Mande à equipe os dados do negócio:** nome, ramo (qual bot: hoje só `gas-agua`; outro ramo = a equipe treina um bot novo), produtos e preços, horário, área/taxa, pagamentos, chave Pix, celulares da equipe que recebem os avisos.
    - Alternativa: abra `/admin/novo-cliente`, preencha e mande o arquivo gerado. A equipe faz o commit e publica (o repositório é a fonte).
-2. **Número:** chip novo, sem WhatsApp instalado › Meta › WhatsApp Manager › **Add phone number** › nome de exibição › código por SMS/ligação. Anote o **Phone number ID**.
-3. **Variáveis na Vercel** (Settings › Environment Variables › Production). `<SLUG>` = slug do cliente em maiúsculas, com `_` no lugar de `-` (o `/admin/clientes/<slug>` mostra os nomes exatos):
-   - `WA_PHONE_ID__<SLUG>`: Phone number ID do passo 2
+C2. **Número:** chip novo, sem WhatsApp instalado › Meta › WhatsApp Manager › **Add phone number** › nome de exibição › código por SMS/ligação. Anote o **Phone number ID**.
+C3. **Variáveis na Vercel** (Settings › Environment Variables › Production). `<SLUG>` = slug do cliente em maiúsculas, com `_` no lugar de `-` (o `/admin/clientes/<slug>` mostra os nomes exatos):
+   - `WA_PHONE_ID__<SLUG>`: Phone number ID do passo C2
    - `EQUIPE_WA__<SLUG>`: celulares da equipe do cliente (55 + DDD + número, separados por vírgula)
    - `PAINEL_SENHA__<SLUG>`: senha do painel desse cliente (20+ caracteres, única)
    - opcionais: `PIX_CHAVE__<SLUG>`, `WA_TOKEN__<SLUG>` (só se o número estiver em outra conta da Meta)
-4. **Webhook:** se o número está na mesma conta/app da Meta, nada a fazer (o mesmo webhook atende todos). Se for outra conta: Meta › WhatsApp › Configuration › mesma URL e `VERIFY_TOKEN`, campo **messages**.
-5. **Modelo de mensagem** `aviso_novo_pedido` aprovado na conta desse número (passo 9).
-6. **Avise "cliente X pronto"**: a equipe ativa o cliente (`ativo: true`), publica e confere o checklist no `/admin/clientes/<slug>`.
-7. **Teste** do seu celular no número novo (roteiro em `docs/testes/plataforma.md`) e **seu OK** para liberar (`status: "producao"`).
+C4. **Webhook:** se o número está na mesma conta/app da Meta, nada a fazer (o mesmo webhook atende todos). Se for outra conta: Meta › WhatsApp › Configuration › mesma URL e `VERIFY_TOKEN`, campo **messages**.
+C5. **Modelo de mensagem** `aviso_novo_pedido` aprovado na conta desse número (mesmo texto do passo 9 da fase 2).
+C6. **Avise "cliente X pronto"**: a equipe ativa o cliente (`ativo: true`), publica e confere o checklist no `/admin/clientes/<slug>`.
+C7. **Teste** do seu celular no número novo (roteiro em `docs/testes/plataforma.md`) e **seu OK** para liberar (`status: "producao"`).
