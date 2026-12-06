@@ -43,7 +43,7 @@ test("registra entrada (texto, escolha com título, localização, mídia) e sa�
 test("status de entrega: entregue → lida; não volta atrás; falhou; desconhecido e 'sent' ignorados", async () => {
   const de = novoCliente();
   await post(de, T("oi"));
-  const w = enviados.at(-1).id;
+  const w = enviados.at(-2).id; // a última é o aviso de privacidade (mensagem própria); esta é o menu
   await statusMeta(w, "delivered", de);
   assert.equal((await ver(de)).msgs.find(m => m.d === "b").st, "entregue");
   await statusMeta(w, "read", de); await statusMeta(w, "delivered", de); await statusMeta(w, "sent", de);

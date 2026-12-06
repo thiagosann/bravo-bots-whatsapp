@@ -52,7 +52,7 @@ test("N-1: na Vercel sem Redis, webhook = 503 sem processar; painel e conversas 
   }
   assert.equal(enviados.length, antes);
   assert.equal(await store.getSessao(de), null, "nada foi processado");
-  assert.equal((await post(de, T("oi"))).cliente.length, 1, "fora da Vercel (teste local) a memória continua valendo");
+  assert.equal((await post(de, T("oi"))).cliente.length, 2, "fora da Vercel (teste local) a memória continua valendo");
 });
 
 // ---------- N-2 ----------

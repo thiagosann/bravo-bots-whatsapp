@@ -5,7 +5,9 @@
 // Isolamento: o admin vê só números e horas por cliente (nada de nome, telefone, endereço ou texto de conversa); os dados
 // detalhados ficam em /painel/<slug>, que pede a senha do próprio cliente. Nenhum valor de variável aparece aqui.
 import crypto from "node:crypto";
-import { CLIENTES, contexto } from "../lib/clientes.js";
+import { CLIENTES, contexto, senhasRepetidas } from "../lib/clientes.js";
+import { gerarCsrf, csrfValido } from "../lib/csrf.js";
+import { tetosIA } from "../lib/ia.js";
 import { BOTS } from "../lib/bots.js";
 import { listarBots, listarClientes } from "../lib/registro.js";
 import { bancoOk, naVercel, storeAdmin } from "../lib/store.js";
@@ -60,17 +62,23 @@ async function entrar(request, nonce) {
     return pedeSenha();
   }
   if (falhas) await limite(l => l.limparFalhasSenha(id));
+  // N-19: ADMIN_SENHA igual à senha de algum painel = admin desligado (só quem acerta a senha vê o motivo e os slugs)
+  const rep = senhasRepetidas();
+  if (rep.admin.length) {
+    log("senhas_repetidas", { admin: true, clientes: rep.admin.length }, "erro");
+    return html(pagina("Senhas repetidas", `<p class="alerta">⚠️ <b>Senhas repetidas</b>: a <code>ADMIN_SENHA</code> é igual à senha do painel de ${rep.admin.map(s => `<code>${esc(s)}</code>`).join(", ")}. O admin (e esse painel) ficam desligados até cada senha ser trocada na Vercel por uma diferente (gerenciador de senhas, 32+ caracteres) e o projeto ser publicado de novo.</p>`, nonce), 503);
+  }
   if (naVercel() && senha.length < MIN_SENHA) {
     log("admin_senha_fraca", {}, "erro");
     return html(pagina("Senha fraca", `<p class="alerta">⚠️ <b>Senha do admin fraca</b> (menos de ${MIN_SENHA} caracteres). O admin fica desligado até a variável <code>ADMIN_SENHA</code> ser trocada na Vercel e o projeto ser publicado de novo.</p>`, nonce), 503);
   }
   return null;
 }
-export const tokenCsrf = () => crypto.createHmac("sha256", senhaAdmin() || crypto.randomBytes(32)).update("admin-csrf-v1").digest("hex");
+// N-27: token com carimbo de tempo e parte aleatória (lib/csrf.js); muda a cada página e vence em 12 h
+export const tokenCsrf = (agora = Date.now()) => gerarCsrf(senhaAdmin(), "admin", agora);
 function csrfOk(request, f) {
   if (!origemOk(request)) return false;
-  const a = Buffer.from(String(f.get("csrf") || "")), b = Buffer.from(tokenCsrf());
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return csrfValido(String(f.get("csrf") || ""), senhaAdmin(), "admin");
 }
 
 // ---------- rotas ----------
@@ -182,7 +190,7 @@ ${ruins.length ? `<p class="alerta">⚠️ Bot com erro de carga: ${ruins.map(b 
 
 function paginaBots(nonce) {
   const cards = listarBots().map(b => b.valido
-    ? `<div class="card"><b>${esc(b.nome)}</b> <span class="chip">${b.status === "producao" ? "produção" : "teste"}</span><dl><dt>id</dt><dd><code>${esc(b.id)}</code></dd><dt>ramo</dt><dd>${esc(b.ramo)}</dd><dt>versão</dt><dd>${esc(b.versao)}</dd><dt>etapas</dt><dd>${b.etapas}</dd>
+    ? `<div class="card"><b>${esc(b.nome)}</b> <span class="chip">${b.status === "producao" ? "produção" : "teste"}</span><dl><dt>id</dt><dd><code>${esc(b.id)}</code></dd><dt>ramo</dt><dd>${esc(b.ramo)}</dd><dt>versão</dt><dd>${esc(b.versao)}</dd><dt>atendimento</dt><dd>${esc(b.atendimento || "")}</dd><dt>etapas</dt><dd>${b.etapas}</dd>
 <dt>clientes</dt><dd>${b.clientes.length ? b.clientes.map(s => `<a href="/admin/clientes/${esc(s)}">${esc(s)}</a>`).join(", ") : "nenhum"}</dd></dl></div>`
     : `<div class="card"><b><code>${esc(b.id)}</code></b> <span class="chip err">erro de carga</span><p class="err">${esc(String(b.erro || "").slice(0, 300))}</p><p class="fraco">Corrija ramos/${esc(b.id)}/instrucoes.md (formato em docs/instrucoes-bot.md) e rode npm test. Clientes que apontam para ele ficam fora do ar${b.clientes.length ? `: ${b.clientes.map(esc).join(", ")}` : ""}.</p></div>`).join("");
   return html(pagina("Bots", `<p class="fraco">Cada bot é um arquivo ramos/&lt;id&gt;/instrucoes.md no repositório. Bot novo: <code>npm run novo-bot</code>.</p><div class="g">${cards || "<p>Nenhum bot.</p>"}</div>`, nonce, { ativo: "bots" }));
@@ -200,7 +208,8 @@ async function paginaClientes(nonce) {
 <dl><dt>slug</dt><dd><code>${esc(c?.slug || "")}</code></dd><dt>bot</dt><dd>${esc(c?.bot || "?")}</dd><dt>número</dt><dd>${i.phoneIdConfigurado ? "configurado: sim" : `<span class="err">configurado: não</span>`}</dd>
 <dt>pedidos hoje</dt><dd>${num(r, x => `${x.pedidosHoje.n} · ${brl(x.pedidosHoje.total)}`)}</dd><dt>7 dias</dt><dd>${num(r, x => `${x.pedidosSemana.n} · ${brl(x.pedidosSemana.total)}`)}</dd>
 <dt>conversas ativas</dt><dd>${num(r, x => (x.conversasAtivas == null ? "registro desligado" : `${x.conversasAtivas} (24 h)`))}</dd><dt>precisa de atendente</dt><dd>${num(r, x => (x.precisaAtendente == null ? "—" : x.precisaAtendente ? `<b class="err">${x.precisaAtendente}</b>` : "0"))}</dd>
-<dt>última mensagem</dt><dd>${num(r, () => (ult ? esc(hora(ult, fuso)) : "nenhuma"))}</dd></dl>
+<dt>última mensagem</dt><dd>${num(r, () => (ult ? esc(hora(ult, fuso)) : "nenhuma"))}</dd>
+<dt>IA hoje</dt><dd>${c?.ia?.ativa === true ? "" : "desligada · "}${num(r, x => { const t = tetosIA(c); const k = x.contadores || {}; return `${k.ia_chamada || 0} chamada(s) de ${t.maxPorDia} · ${k.ia_falhou || 0} falha(s) · ${k.ia_bloqueada || 0} bloqueada(s)${x.iaPausada ? ` · <b class="err">pausada (disjuntor)</b>` : ""}`; })}</dd></dl>
 ${ok ? `<a href="/admin/clientes/${esc(c.slug)}">Checklist</a> · <a href="/painel/${esc(c.slug)}">Painel</a>${c.conversas !== false ? ` · <a href="/painel/${esc(c.slug)}/conversas">Conversas</a>` : ""}` : ""}</div>`;
   }).join("");
   return html(pagina("Clientes", `${bancoOk() ? "" : SEM_BANCO}<p class="fraco">Totais sem cancelados, pelo dia da entrega. Painel e Conversas pedem a senha do próprio cliente: o admin não abre dados de pedidos nem de conversas (isolamento).</p><div class="g">${cards || "<p>Nenhum cliente.</p>"}</div>`, nonce, { ativo: "clientes" }));

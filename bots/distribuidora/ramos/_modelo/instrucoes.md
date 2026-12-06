@@ -4,6 +4,7 @@ nome: __NOME__
 ramo: __RAMO__
 versao: 0.1.0
 status: teste
+atendimento: solicitacao
 ---
 
 <!--
@@ -11,8 +12,16 @@ MODELO de bot. Não edite este arquivo: rode `npm run novo-bot -- <id> --ramo "<
 ramos/<id>/instrucoes.md. Formato completo, campo a campo: docs/instrucoes-bot.md.
 
 Regras do formato (o motor recusa o arquivo se não seguir):
-- Cabeçalho entre "---": id (igual ao nome da pasta), nome, ramo, versao (ex.: 1.0.0), status (teste ou producao).
-  Bot novo nasce "teste". "producao" só com o OK do Thiago (cliente em produção não pode usar bot em teste).
+- Cabeçalho entre "---": id (igual ao nome da pasta), nome, ramo, versao (ex.: 1.0.0), status (teste ou producao) e
+  atendimento (entrega | retirada | agendamento | solicitacao). Bot novo nasce "teste". "producao" só com o OK do Thiago
+  (cliente em produção não pode usar bot em teste).
+- atendimento escolhe os textos padrão de LGPD (aviso de privacidade, "apagar meus dados"), as mensagens de status ao
+  cliente e os rótulos do painel. "entrega" fala de endereço e entrega (precisa da etapa endereco); "solicitacao" (este
+  modelo) fala de "os dados do seu atendimento" e "Em andamento"/"Concluída". Para trocar, use as chaves da seção
+  Mensagens (avisoPrivacidade, apagarPergunta, statusSaiu, statusEntregue, painelSaiu, painelEntregue...): os textos de
+  LGPD só aceitam a troca se mantiverem os marcadores obrigatórios (docs/instrucoes-bot.md §3.4).
+- Marcador que a chave não aceita ({cliente}, {Loja}...) é erro; textos acima do limite do WhatsApp (1024 em botões e
+  listas, 4096 em texto) também.
 - Seções com estes títulos exatos: ## Tom, ## Mensagens, ## Triagem, ## Dados obrigatórios, ## Repasse para humano,
   ## Proibido (obrigatórias) e ## Validações, ## Instruções para IA (opcionais). Título diferente = erro.
 - Itens começam com "- " (ou "1. "). Texto com quebra de linha: escreva \n. {loja} = nome do cliente.
@@ -42,6 +51,14 @@ qualquer uma em `textos`.
 - equipeTitulo: 📋 *NOVA SOLICITAÇÃO #{n}*
 - statusPedido: 📋 Sua solicitação *#{n}*: {status}.
 - semPedido: Não encontrei uma solicitação recente sua por aqui. Para começar, mande *oi*.
+<!--
+Textos que dependem do tipo de atendimento (padrão do "solicitacao" já serve; descomente para trocar):
+- statusSaiu: 📋 Sua solicitação *#{n}* está em andamento.
+- statusEntregue: ✅ Solicitação *#{n}* concluída. Obrigado!
+- painelSaiu: Em andamento
+- painelEntregue: Concluída
+- avisoPrivacidade: 🔒 Guardamos seu nome, telefone e os dados do seu atendimento por até {dias} dias, só para atender você. Para apagar, escreva *apagar meus dados*{contato}.{link}
+-->
 
 ## Triagem
 

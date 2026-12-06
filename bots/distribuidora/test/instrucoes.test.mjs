@@ -59,7 +59,7 @@ test("parser: MD inválido é recusado com erro claro (arquivo, linha e o que co
     [MINIMO.replace("## Tom\nCurto.", "## Tom\n"), /"## Tom" está vazia/],
     [MINIMO.replace("- motivo (pergunta)", "- sintoma: Qual? \n- motivo (pergunta)"), /etapa desconhecida "sintoma"/],
     [MINIMO.replace("- motivo (pergunta)", "- motivo (data)"), /tipo de etapa desconhecido "\(data\)"/],
-    [MINIMO.replace("- saudacao:", "- saudação:"), /item sem "chave: texto"|chave de mensagem desconhecida/],
+    [MINIMO.replace("- saudacao:", "- saudação:"), /chave inválida "saudação": use sem acento \(ex\.: saudacao\)/], // BUG-25
     [MINIMO.replace("- saudacao:", "- boasVindas:"), /chave de mensagem desconhecida "boasVindas"/],
     [MINIMO.replace("- saudacao: Oi da {loja}!", "- perguntaEndereco: x"), /texto de uma etapa: escreva-a na "## Triagem"/],
     [MINIMO.replace("status: teste", "status: pronto"), /status "pronto" inválido/],

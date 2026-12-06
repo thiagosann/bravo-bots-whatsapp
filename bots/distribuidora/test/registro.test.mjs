@@ -9,7 +9,7 @@ const SEGREDOS = ["token-ficticio", "s3nha", "segredo-de-teste", "5588999990000"
 test("listarBots: id, nome, ramo, versão, status e clientes alocados; bot inválido aparece com o erro", () => {
   const l = listarBots();
   const gas = l.find(b => b.id === "gas-agua");
-  assert.deepEqual(gas, { id: "gas-agua", nome: "Bot de Gás e Água", ramo: "Distribuidora de gás e água (pedidos com entrega)", versao: "1.0.0", status: "teste", valido: true, etapas: 9, clientes: ["distribuidora-teste"] });
+  assert.deepEqual(gas, { id: "gas-agua", nome: "Bot de Gás e Água", ramo: "Distribuidora de gás e água (pedidos com entrega)", versao: "1.0.0", status: "teste", atendimento: "entrega", valido: true, etapas: 9, clientes: ["distribuidora-teste"] });
   const comErro = listarBots({ bots: new Map(), erros: [{ id: "quebrado", erro: "ramos/quebrado/instrucoes.md: falta a seção" }], clientes: [{ slug: "x", bot: "quebrado" }] });
   assert.deepEqual(comErro, [{ id: "quebrado", nome: null, ramo: null, versao: null, status: null, valido: false, erro: "ramos/quebrado/instrucoes.md: falta a seção", etapas: 0, clientes: ["x"] }]);
 });

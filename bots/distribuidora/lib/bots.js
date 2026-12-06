@@ -4,8 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { lerInstrucoes } from "./instrucoes.js";
-import { TEXTOS_PADRAO, preencher } from "./textos.js";
+import { lerInstrucoes, textoEfetivo } from "./instrucoes.js";
+import { preencher } from "./textos.js";
 import { log } from "./log.js";
 
 export const PASTA_RAMOS = fileURLToPath(new URL("../ramos/", import.meta.url));
@@ -39,8 +39,8 @@ export function botDe(cfg) {
   return b;
 }
 
-/** Texto final: `textos` da config do cliente > mensagens do MD do bot > padrão do motor. Marcadores {loja} e vars. */
+/** Texto final: `textos` da config do cliente > mensagens do MD do bot > padrão do tipo de atendimento > padrão do motor. */
 export function mensagem(cfg, chave, vars = {}) {
-  const modelo = cfg.textos?.[chave] ?? botPorId(cfg.bot)?.mensagens?.[chave] ?? TEXTOS_PADRAO[chave];
+  const modelo = textoEfetivo(botPorId(cfg.bot), cfg.textos, chave);
   return preencher(modelo, { loja: cfg.nome, ...vars });
 }

@@ -24,6 +24,9 @@ export const TEXTOS_PADRAO = {
   // avisos ao cliente quando a equipe muda o status no painel. {n} = número do pedido
   statusSaiu: "🛵 Seu pedido *#{n}* saiu para entrega! Logo chega aí.",
   statusEntregue: "✅ Pedido *#{n}* entregue. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
+  // BUG-24: rótulos dos botões do painel (até 24 caracteres; também viram o nome do status em "cadê meu pedido")
+  painelSaiu: "Saiu para entrega",
+  painelEntregue: "Entregue",
   expirou: "⌛ Seu pedido anterior expirou porque ficou um tempo sem resposta. Vamos começar de novo?",
   atendenteDeNovo: "Já avisei a equipe há pouco. 🙋 Logo uma pessoa fala com você. Para voltar ao robô, mande *menu*.",
   // atendimento pelo painel: a equipe devolveu a conversa ao robô
@@ -77,6 +80,120 @@ export const TEXTOS_PADRAO = {
   confirmacaoNovo: "Para um novo pedido, é só mandar *oi*.",
   equipeTitulo: "🛵 *NOVO PEDIDO #{n}*",
 };
+
+// ---------- tipo de atendimento (BUG-23/BUG-24) ----------
+// O MD declara `atendimento:` no cabeçalho. TEXTOS_PADRAO acima é o de "entrega"; os outros tipos trocam só os textos
+// abaixo (LGPD, status ao cliente, rótulos do painel, confirmação). Prioridade: config > MD > este padrão do tipo > TEXTOS_PADRAO.
+export const ATENDIMENTOS = ["entrega", "retirada", "agendamento", "solicitacao"];
+const AVISO_NEUTRO = "🔒 Guardamos seu nome, telefone e os dados do seu atendimento por até {dias} dias, só para atender você. Não vendemos seus dados. Para apagar, escreva *apagar meus dados*{contato}.{link}";
+const APAGAR_NEUTRO = {
+  apagarPergunta: "Quer mesmo apagar seus dados? Isso apaga a conversa em andamento e tira seu nome e telefone dos atendimentos já registrados.",
+  apagarFeito: "Pronto: seus dados foram apagados. Conversa apagada e {n} registro(s) sem nome e telefone. Se mandar mensagem de novo, começamos do zero.",
+};
+export const PADROES_ATENDIMENTO = {
+  entrega: {},
+  retirada: {
+    avisoPrivacidade: "🔒 Para preparar o seu pedido, guardamos seu nome, telefone e os dados do pedido por até {dias} dias, só para atender você. Não vendemos seus dados. Para apagar, escreva *apagar meus dados*{contato}.{link}",
+    apagarPergunta: "Quer mesmo apagar seus dados? Isso apaga a conversa em andamento e tira seu nome e telefone dos pedidos já feitos.",
+    apagarFeito: "Pronto: seus dados foram apagados. Conversa apagada e {n} pedido(s) sem nome e telefone. Se mandar mensagem de novo, começamos do zero.",
+    apagarPendente: "📦 O pedido em andamento {pedidos} ainda precisa do seu nome e telefone para a retirada. Esses dados serão apagados logo depois que ele for retirado ou cancelado.",
+    statusSaiu: "✅ Seu pedido *#{n}* está pronto para retirada!",
+    statusEntregue: "✅ Pedido *#{n}* retirado. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
+    painelSaiu: "Pronto para retirar", painelEntregue: "Retirado",
+    confirmacao: "✅ Pedido *#{n}* recebido! Avisamos por aqui quando estiver pronto para retirar.",
+    confirmacaoAgendado: "✅ Pedido *#{n}* recebido! Estamos fechados agora: ele será preparado a partir das {agendado}.",
+    fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode pedir agora: o pedido será preparado a partir das {hora}{sufixo}.",
+  },
+  agendamento: {
+    avisoPrivacidade: AVISO_NEUTRO, ...APAGAR_NEUTRO,
+    apagarPendente: "📋 O agendamento em andamento {pedidos} ainda precisa do seu nome e telefone. Esses dados serão apagados logo depois que ele for concluído ou cancelado.",
+    statusSaiu: "✅ Seu agendamento *#{n}* está confirmado.",
+    statusEntregue: "✅ Atendimento *#{n}* concluído. Obrigado! Para agendar de novo, é só mandar *oi*.",
+    painelSaiu: "Confirmado", painelEntregue: "Concluído",
+    confirmacao: "✅ Pedido de agendamento *#{n}* registrado! A equipe confirma por aqui.",
+    confirmacaoAgendado: "✅ Pedido de agendamento *#{n}* registrado! Estamos fechados agora: a equipe responde a partir das {agendado}.",
+    fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode deixar o pedido agora: a equipe responde a partir das {hora}{sufixo}.",
+    statusPedido: "📋 Seu agendamento *#{n}*: {status}.",
+    semPedido: "Não encontrei um agendamento recente seu por aqui. Para começar, mande *oi*.",
+    equipeTitulo: "📅 *NOVO PEDIDO DE AGENDAMENTO #{n}*",
+    confirmacaoNovo: "Para outro agendamento, é só mandar *oi*.",
+    cancelado: "Atendimento cancelado. Quando quiser, é só mandar *oi*. 👍",
+  },
+  solicitacao: {
+    avisoPrivacidade: AVISO_NEUTRO, ...APAGAR_NEUTRO,
+    apagarPendente: "📋 A solicitação em andamento {pedidos} ainda precisa do seu nome e telefone. Esses dados serão apagados logo depois que ela for concluída ou cancelada.",
+    statusSaiu: "📋 Sua solicitação *#{n}* está em andamento.",
+    statusEntregue: "✅ Solicitação *#{n}* concluída. Obrigado! Para uma nova solicitação, é só mandar *oi*.",
+    painelSaiu: "Em andamento", painelEntregue: "Concluída",
+    confirmacao: "✅ Solicitação *#{n}* registrada! Nossa equipe responde por aqui assim que possível.",
+    confirmacaoAgendado: "✅ Solicitação *#{n}* registrada! Estamos fechados agora: a equipe responde a partir das {agendado}.",
+    fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode deixar a solicitação agora: a equipe responde a partir das {hora}{sufixo}.",
+    statusPedido: "📋 Sua solicitação *#{n}*: {status}.",
+    semPedido: "Não encontrei uma solicitação recente sua por aqui. Para começar, mande *oi*.",
+    equipeTitulo: "📋 *NOVA SOLICITAÇÃO #{n}*",
+    confirmacaoNovo: "Para uma nova solicitação, é só mandar *oi*.",
+    cancelado: "Atendimento cancelado. Quando quiser, é só mandar *oi*. 👍",
+  },
+};
+// Nome do status "novo" em "cadê meu pedido" (os outros vêm dos rótulos do painel)
+export const NOME_NOVO = { entrega: "recebido, aguardando saída para entrega", retirada: "recebido, em preparação", agendamento: "recebido, aguardando confirmação da equipe", solicitacao: "recebida, aguardando a equipe" };
+
+// ---------- regras de cada texto (BUG-22, BUG-29, N-18) ----------
+// Marcadores aceitos por chave, além de {loja} (vale em todas). Marcador fora desta lista = erro na carga.
+export const MARCADORES = {
+  fechadoAgendado: ["quando", "hora", "sufixo"], fechadoSemPedido: ["quando", "hora", "sufixo"], fechouNoMeio: ["quando", "hora", "sufixo"],
+  avisoPrivacidade: ["dias", "contato", "link"], apagarFeito: ["n"], apagarPendente: ["pedidos"],
+  statusSaiu: ["n"], statusEntregue: ["n"], produtoNaoAchado: ["texto"], longoDemais: ["oque", "max"], statusPedido: ["n", "status"],
+  limitePedidos: ["n"], perguntaQtd: ["produto", "preco"], perguntaMais: ["itens"], perguntaPagamento: ["total", "entrega"],
+  perguntaNomePerfil: ["nome"], produtoAmbiguo: ["texto"], qtdInvalida: ["max"], trocoExato: ["valor"], trocoMenor: ["total"],
+  trocoNaoServe: ["total", "troco"], respostaCurta: ["min"], confirmacao: ["n", "previsao"], confirmacaoAgendado: ["n", "agendado"], equipeTitulo: ["n"],
+};
+export const marcadoresDe = (chave) => ["loja", ...(Object.hasOwn(MARCADORES, chave) ? MARCADORES[chave] : [])];
+// Limites oficiais da Cloud API: corpo de mensagem interativa (botões/lista) 1024, texto 4096, título de linha da lista 24.
+export const LIMITES_WA = { interativo: 1024, texto: 4096, rotulo: 24 };
+const INTERATIVOS = new Set(["perguntaProduto", "perguntaQtd", "perguntaMais", "perguntaReferencia", "perguntaPagamento", "perguntaTroco",
+  "perguntaNomePerfil", "tituloResumo", "apagarPergunta", "corrigirPergunta", "produtoAmbiguo"]);
+export const tipoDe = (chave) => (chave === "painelSaiu" || chave === "painelEntregue" ? "rotulo" : INTERATIVOS.has(chave) ? "interativo" : "texto");
+// Tamanho máximo que cada marcador pode ter depois de trocado (os da config são limitados em validarCliente).
+// {itens} não tem teto (depende do pedido): conta como 300 e, se a pergunta passar de 1024, o motor resume os itens.
+export const TAM_MARCADOR = { loja: 60, dias: 3, contato: 212, link: 311, n: 9, quando: 13, hora: 5, sufixo: 16, texto: 40, max: 4, min: 4, oque: 14,
+  total: 16, valor: 16, troco: 16, entrega: 40, pedidos: 60, previsao: 60, agendado: 24, status: 60, produto: 60, preco: 16, nome: 60, itens: 300 };
+// Margem do título do resumo (o resto do corpo de 1024 é o próprio resumo, que se encurta sozinho)
+export const MAX_TITULO_RESUMO = 200;
+export const marcadoresUsados = (texto) => { const out = []; const re = /\{(\w+)\}/g; let m; while ((m = re.exec(String(texto))) !== null) out.push(m[1]); return out; };
+/** Maior tamanho possível do texto depois de trocar os marcadores (cada um no tamanho máximo). */
+export const tamanhoMaximo = (texto) => { let t = String(texto ?? "").length; for (const m of marcadoresUsados(texto)) t += (Object.hasOwn(TAM_MARCADOR, m) ? TAM_MARCADOR[m] : 0) - m.length - 2; return t; };
+const sem = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// N-18: textos de LGPD só podem ser reescritos (no MD ou em `textos` da config) se mantiverem estes marcadores e frases.
+export const LGPD_OBRIGATORIO = {
+  avisoPrivacidade: { marcadores: ["dias", "contato", "link"], frases: ["apagar meus dados"] },
+  apagarPergunta: { marcadores: [], frases: ["apagar"] },
+  apagarFeito: { marcadores: ["n"], frases: ["apagad"] },
+  apagarPendente: { marcadores: ["pedidos"], frases: ["apagad"] },
+  apagarDesistiu: { marcadores: [], frases: ["nada foi apagado"] },
+  apagarDesistiuContinua: { marcadores: [], frases: ["nada foi apagado"] },
+};
+
+/**
+ * Problemas de um texto (lista vazia = ok): marcador desconhecido, regra de LGPD e limite do WhatsApp.
+ * `aceitos` troca a lista de marcadores (etapas genéricas); `tipo` força o tipo de mensagem.
+ */
+export function problemasTexto(chave, texto, { aceitos = marcadoresDe(chave), tipo = tipoDe(chave), limite } = {}) {
+  const p = [];
+  const usados = marcadoresUsados(texto);
+  const ruins = [...new Set(usados.filter(m => !aceitos.includes(m)))];
+  if (ruins.length) p.push(`marcador desconhecido ${ruins.map(m => `{${m}}`).join(" ")} em "${chave}" (válidos aqui: ${aceitos.map(m => `{${m}}`).join(" ")})`);
+  const regra = Object.hasOwn(LGPD_OBRIGATORIO, chave) ? LGPD_OBRIGATORIO[chave] : null;
+  if (regra) {
+    const falta = [...regra.marcadores.filter(m => !usados.includes(m)).map(m => `{${m}}`), ...regra.frases.filter(f => !sem(texto).includes(f)).map(f => `"${f}"`)];
+    if (falta.length) p.push(`"${chave}" é texto de LGPD: pode ser reescrito, mas tem de manter ${[...regra.marcadores.map(m => `{${m}}`), ...regra.frases.map(f => `"${f}"`)].join(", ")} (falta: ${falta.join(", ")}; docs/instrucoes-bot.md §3.4)`);
+  }
+  const max = limite ?? LIMITES_WA[tipo];
+  const tam = tamanhoMaximo(texto);
+  if (tam > max) p.push(`"${chave}" pode chegar a ${tam} caracteres e passa do limite de ${max} do WhatsApp para ${tipo === "interativo" ? "botões/lista" : tipo === "rotulo" ? "rótulo" : "texto"} (marcadores contados no tamanho máximo; docs/instrucoes-bot.md §3.2)`);
+  return p;
+}
 
 export function preencher(modelo, vars) {
   return String(modelo ?? "").replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));

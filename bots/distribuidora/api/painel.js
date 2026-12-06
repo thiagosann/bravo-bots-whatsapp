@@ -2,7 +2,8 @@
 // /painel/<slug>/falhas: mensagens que falharam ao processar (Reprocessar / Descartar).
 // Autenticação, CSRF e limite de tentativas daqui são usados também pelo dashboard de conversas (api/conversas.js).
 import crypto from "node:crypto";
-import { clientePorSlug, clientePadrao, contexto } from "../lib/clientes.js";
+import { clientePorSlug, clientePadrao, contexto, senhasRepetidas } from "../lib/clientes.js";
+import { gerarCsrf, csrfValido } from "../lib/csrf.js";
 import { linhasPedido, brl, pagNome, textoTroco } from "../lib/fluxo.js";
 import { lerEntradas, textoRecebido, enviar } from "../lib/wa.js";
 import { bancoOk, idConversa, naVercel } from "../lib/store.js";
@@ -12,6 +13,8 @@ import { somaDias } from "../lib/tempo.js";
 import { log } from "../lib/log.js";
 
 const ST = { novo: "Novo", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
+// BUG-24: rótulos de "saiu"/"entregue" vêm do MD do bot (padrão coerente com o tipo de atendimento: entrega, retirada...)
+const rotulos = (cfg) => ({ ...ST, saiu: mensagem(cfg, "painelSaiu"), entregue: mensagem(cfg, "painelEntregue") });
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 // BUG-10: só data de calendário real (2026-13-45 e 2026-02-30 = hoje)
@@ -72,11 +75,9 @@ export function autorizado(request, ctx) {
   return crypto.timingSafeEqual(hash(pass), hash(senha)); // tempo constante
 }
 
-// Token CSRF do formulário: HMAC da senha do cliente + slug (sem a senha, outro site não consegue gerar)
-export function tokenCsrf(slug = clientePadrao()?.slug) {
-  const cfg = clientePorSlug(slug); const senha = cfg ? contexto(cfg).senha() : "";
-  return crypto.createHmac("sha256", senha || crypto.randomBytes(32)).update("painel-csrf-v2:" + slug).digest("hex");
-}
+// Token CSRF do formulário (N-27): carimbo de tempo + parte aleatória + HMAC com a senha do cliente e o slug (lib/csrf.js).
+const senhaDe = (slug) => { const cfg = clientePorSlug(slug); return cfg ? contexto(cfg).senha() : ""; };
+export function tokenCsrf(slug = clientePadrao()?.slug, agora = Date.now()) { return gerarCsrf(senhaDe(slug), "painel:" + slug, agora); }
 // Pedido vindo do próprio site (Origin/Referer do mesmo host; nunca "cross-site"). Usado também pelo admin.
 export function origemOk(request) {
   const hosts = [new URL(request.url).host, request.headers.get("x-forwarded-host"), request.headers.get("host")].filter(Boolean);
@@ -87,8 +88,7 @@ export function origemOk(request) {
 }
 export function csrfOk(request, f, slug) {
   if (!origemOk(request)) return false;
-  const a = Buffer.from(String(f.get("csrf") || "")), b = Buffer.from(tokenCsrf(slug));
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
+  return csrfValido(String(f.get("csrf") || ""), senhaDe(slug), "painel:" + slug);
 }
 // Limite de tentativas de senha: 10 erros em 15 min por IP (e por cliente) = bloqueio até o prazo acabar.
 export const LIMITE_TENTATIVAS = 10, BLOQUEIO_SEG = 15 * 60;
@@ -100,9 +100,14 @@ const ipId = (request, slug) => {
 // atualização automática do dashboard (custo: 1 comando por ciclo). Qualquer senha errada do IP apaga o cache (o bloqueio
 // continua valendo). 10 min = cobre o polling de 30 s da tela de conversas na mesma instância.
 const okRecente = new Map(), OK_CACHE_MS = 600e3;
+// N-19: senha deste painel igual à de outro painel ou à ADMIN_SENHA = painel desligado (503) para quem acerta a senha
+// (quem erra vê o 401 de sempre, sem pista). Comparação por hash em lib/clientes.js (senhasRepetidas).
+export const senhasRepetidasResp = () => new Response(`<!doctype html><meta charset="utf-8"><title>Senhas repetidas</title><p style="font:16px system-ui;padding:16px">⚠️ <b>Senhas repetidas.</b> A senha deste painel é igual à de outro acesso. O painel fica desligado até a senha ser trocada na Vercel (uma senha diferente para cada painel e para o admin) e o projeto ser publicado de novo.</p>`,
+  { status: 503, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } });
 export async function entrar(request, ctx) {
   const id = ipId(request, ctx.slug);
   const certa = autorizado(request, ctx);
+  if (certa && senhasRepetidas().clientes.has(ctx.slug)) { log("senhas_repetidas", { cliente: ctx.slug }, "erro"); return senhasRepetidasResp(); }
   if (certa && okRecente.get(id) > Date.now()) return null;
   const falhas = await ctx.st.falhasSenha(id);
   if (falhas >= LIMITE_TENTATIVAS) return new Response("Muitas tentativas de senha. Tente de novo em 15 minutos.", { status: 429, headers: { "Retry-After": String(BLOQUEIO_SEG) } });
@@ -150,6 +155,7 @@ async function getPainel(request) {
   const { cfg, st, slug } = ctx;
   const negado = await entrar(request, ctx); if (negado) return negado;
   if (paginaDe(request) === "falhas") return paginaFalhas(request, ctx);
+  const R = rotulos(cfg);
   const u = new URL(request.url); const dia = diaValido(u.searchParams.get("dia")) ? u.searchParams.get("dia") : st.hoje();
   const [lista, cont, nFalhas] = await Promise.all([st.pedidosDoDia(dia), st.contadores(["aviso_falhou", "equipe_vazia"], dia), st.contarFalhas()]);
   const avisosFalhos = cont.aviso_falhou;
@@ -163,13 +169,13 @@ async function getPainel(request) {
   const nav = `<nav class="abas"><b>Pedidos</b>${ctx.conversas ? `<a href="/painel/${slug}/conversas">Conversas</a>` : ""}</nav><nav><a href="/painel/${slug}?dia=${ant}">← dia anterior</a><a href="/painel/${slug}">hoje</a>${dia < hoje ? `<a href="/painel/${slug}?dia=${prox}">próximo dia →</a>` : ""}</nav>`;
   const csrf = tokenCsrf(slug);
   const card = (p) => `<article class="p ${esc(p.status)}">
-    <header><b>#${p.n}</b><span class="st">${ST[p.status] || esc(p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.dia && p.dia !== dia ? `<span class="st ag">📅 agendado para ${esc(dataBR(p.dia))}</span>` : p.diaPedido && p.diaPedido !== dia ? `<span class="st ag">📅 feito em ${esc(dataBR(p.diaPedido))}</span>` : ""}${p.apagarAposConcluir ? `<span class="st nao">🗑️ cliente pediu para apagar os dados: some ao concluir</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
+    <header><b>#${p.n}</b><span class="st">${esc(R[p.status] || p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.dia && p.dia !== dia ? `<span class="st ag">📅 agendado para ${esc(dataBR(p.dia))}</span>` : p.diaPedido && p.diaPedido !== dia ? `<span class="st ag">📅 feito em ${esc(dataBR(p.diaPedido))}</span>` : ""}${p.apagarAposConcluir ? `<span class="st nao">🗑️ cliente pediu para apagar os dados: some ao concluir</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
     <pre>${esc(linhasPedido(p, cfg))}</pre>${p.itens?.length || "pagamento" in p ? `<div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(textoTroco(p.troco))}` : ""}</div>` : ""}
     ${p.anonimizadoEm ? `<div class="anon">Dados pessoais apagados a pedido do cliente (LGPD)</div>` : `<div>👤 ${esc(p.nomeCliente)} · <a href="https://wa.me/${esc(p.telefone)}" target="_blank" rel="noopener">WhatsApp</a>${ctx.conversas && p.telefone ? ` · <a href="/painel/${slug}/conversas?id=${idConversa(p.telefone)}">Ver conversa</a>` : ""}</div>
     ${"endereco" in p || p.local ? `<div>📍 ${esc(p.endereco || "(localização)")}${p.referencia ? ` · Ref.: ${esc(p.referencia)}` : ""}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener">mapa</a>` : ""}</div>` : ""}`}
     <form method="post" action="/painel/${slug}"><input type="hidden" name="n" value="${p.n}"><input type="hidden" name="dia" value="${dia}"><input type="hidden" name="csrf" value="${csrf}">
-      ${p.status === "novo" ? `<button name="status" value="saiu">Saiu para entrega</button>` : ""}
-      ${p.status === "saiu" ? `<button name="status" value="entregue">Entregue</button>` : ""}
+      ${p.status === "novo" ? `<button name="status" value="saiu">${esc(R.saiu)}</button>` : ""}
+      ${p.status === "saiu" ? `<button name="status" value="entregue">${esc(R.entregue)}</button>` : ""}
       ${p.status !== "cancelado" && p.status !== "entregue" ? `<button class="sec" name="status" value="cancelado">Cancelar</button>` : ""}
     </form></article>`;
   return html(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>Pedidos · ${esc(cfg.nome)}</title>
@@ -178,7 +184,7 @@ main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0 0 4px
 .p{background:#fff;border:1px solid #ddd;border-left:5px solid #e0a200;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px}.p.saiu{border-left-color:#2f6fb5}.p.entregue{border-left-color:#2e7d4f;opacity:.75}.p.cancelado{border-left-color:#999;opacity:.5}
 .p header{display:flex;gap:8px;align-items:center}.st{font-size:12px;padding:2px 8px;border-radius:99px;background:#0001}time{margin-left:auto;color:#888;font-size:13px}pre{margin:0;font:inherit;white-space:pre-wrap}.tot{font-weight:600}
 form{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;background:#151515;color:#fff;cursor:pointer}button.sec{background:#0002;color:inherit}a{color:#2f6fb5}nav{margin:6px 0 10px}nav a{margin-right:14px}.totdia{color:inherit}.ag{background:#fff3cd;color:#7a5600}.anon{color:#888;font-style:italic}.alerta{background:#fde8e8;color:#8a1c1c;border-radius:8px;padding:8px 12px;margin-bottom:12px}.nao{background:#fde8e8;color:#8a1c1c}.abas{display:flex;gap:16px;font-size:16px;margin-bottom:6px}</style></head>
-<body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1>${nav}<div class="resumo"><b class="totdia">Total do dia: ${brl(totalDia)}</b> (sem cancelados) · ${doDia.length} pedido(s)${outrosDias ? ` + ${outrosDias} agendado(s) para outro dia` : ""} · novos ${conta("novo")} · saíram ${conta("saiu")} · entregues ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
+<body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1>${nav}<div class="resumo"><b class="totdia">Total do dia: ${brl(totalDia)}</b> (sem cancelados) · ${doDia.length} pedido(s)${outrosDias ? ` + ${outrosDias} agendado(s) para outro dia` : ""} · novos ${conta("novo")} · ${esc(R.saiu.toLowerCase())} ${conta("saiu")} · ${esc(R.entregue.toLowerCase())} ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
 ${nFalhas ? `<div class="alerta">⚠️ <b>${nFalhas} mensage${nFalhas > 1 ? "ns" : "m"} com erro</b> (o robô não conseguiu processar). <a href="/painel/${slug}/falhas">Ver e reprocessar</a></div>` : ""}
 ${semEquipe || cont.equipe_vazia ? `<div class="alerta">⚠️ <b>Nenhum número da equipe configurado</b> na Vercel: avisos de pedido e de "pediu atendente" não estão sendo enviados${cont.equipe_vazia ? ` (${cont.equipe_vazia} neste dia)` : ""}. Acompanhe por este painel e peça à Bravo para preencher.</div>` : ""}
 ${avisosFalhos ? `<div class="alerta">⚠️ Avisos à equipe que falharam neste dia: <b>${avisosFalhos}</b>. Confira os pedidos por aqui.</div>` : `<div class="resumo">Avisos à equipe que falharam neste dia: 0</div>`}

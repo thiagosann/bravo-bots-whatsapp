@@ -1,35 +1,71 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pn, cfg, store, diag, novoCliente, post, conversa, irAte, pedidosDe, texto, opcoes, T, BT, L } from "./ajuda.mjs";
+import fs from "node:fs";
+import { pn, cfg, store, diag, clientes, novoCliente, post, conversa, irAte, pedidosDe, texto, opcoes, T, BT, L } from "./ajuda.mjs";
+import { lerInstrucoes } from "../lib/instrucoes.js";
 
 const AUTH = { authorization: "Basic " + Buffer.from("x:s3nha").toString("base64") };
 const AVISO = /🔒 Para entregar, guardamos seu nome, telefone, endereço e pedido por até 90 dias.*apagar meus dados/s;
 
-test("aviso de privacidade só na primeira mensagem do contato (no corpo do menu)", async () => {
+test("N-18: aviso de privacidade em mensagem PRÓPRIA, só na primeira mensagem do contato", async () => {
   const de = novoCliente();
   let r = await post(de, T("oi"));
-  assert.equal(r.cliente.length, 1, "sem mensagem extra");
-  assert.match(texto(r.cliente[0]), AVISO);
-  assert.match(texto(r.cliente[0]), /^Olá! 👋 Aqui é a Distribuidora \(teste\)\.\n\n🔒/);
+  assert.equal(r.cliente.length, 2, "menu + aviso");
+  assert.match(texto(r.cliente[0]), /^Olá! 👋 Aqui é a Distribuidora \(teste\)\.\nO que você precisa hoje\?/);
+  assert.doesNotMatch(texto(r.cliente[0]), /🔒/, "o aviso não divide o corpo de 1024 da lista");
   assert.ok(opcoes(r.cliente[0]).includes("Gás P13 (13 kg)"));
-  assert.ok(texto(r.cliente[0]).length <= 1024);
+  assert.equal(r.cliente[1].type, "text");
+  assert.match(texto(r.cliente[1]), AVISO);
   r = await post(de, T("menu"));
-  assert.doesNotMatch(texto(r.cliente[0]), /🔒/);
-  // primeira mensagem = atendente: o aviso vai junto do texto
+  assert.ok(!r.cliente.some(m => /🔒/.test(texto(m))));
+  // primeira mensagem = atendente: o aviso vai depois, também em mensagem própria
   const de2 = novoCliente();
   r = await post(de2, T("atendente"));
-  assert.match(texto(r.cliente[0]), /Avisei a nossa equipe[\s\S]*🔒/);
+  assert.match(texto(r.cliente[0]), /Avisei a nossa equipe/);
+  assert.match(texto(r.cliente[1]), AVISO);
 });
 
-test("aviso de privacidade usa contato/link da config e pode ser sobrescrito", async () => {
+test("N-18: saudação longa não corta nem esconde o aviso (antes ficava fora do corte de 1024)", async () => {
+  cfg.textos.saudacao = "Olá! " + "x".repeat(700) + " {loja}";
+  try {
+    assert.deepEqual(clientes.validarCliente(cfg), []);
+    const r = await post(novoCliente(), T("oi"));
+    const aviso = r.cliente.find(m => /🔒/.test(texto(m)));
+    assert.ok(aviso, "aviso enviado");
+    assert.match(texto(aviso), AVISO);
+    assert.ok(texto(r.cliente[0]).length <= 1024);
+  } finally { delete cfg.textos.saudacao; }
+});
+
+test("N-18: aviso e apagar* só podem ser reescritos mantendo os marcadores obrigatórios", async () => {
   cfg.privacidade = { contato: "a gerência", link: "https://exemplo.invalid/privacidade" };
   try {
     let r = await post(novoCliente(), T("oi"));
-    assert.match(texto(r.cliente[0]), /apagar meus dados\* ou fale com a gerência\. Política: https:\/\/exemplo\.invalid\/privacidade/);
-    cfg.textos.avisoPrivacidade = "Aviso próprio da {loja}.";
+    assert.match(texto(r.cliente[1]), /apagar meus dados\* ou fale com a gerência\. Política: https:\/\/exemplo\.invalid\/privacidade/);
+    // reescrita válida: mantém {dias}, {contato}, {link} e "apagar meus dados"
+    cfg.textos.avisoPrivacidade = "🔒 Aviso da {loja}: guardamos seus dados por {dias} dias. Para apagar, escreva *apagar meus dados*{contato}.{link}";
+    assert.deepEqual(clientes.validarCliente(cfg), []);
     r = await post(novoCliente(), T("oi"));
-    assert.match(texto(r.cliente[0]), /Aviso próprio da Distribuidora \(teste\)\./);
-  } finally { cfg.privacidade = { contato: "", link: "" }; delete cfg.textos.avisoPrivacidade; }
+    assert.match(texto(r.cliente[1]), /Aviso da Distribuidora \(teste\): guardamos seus dados por 90 dias\. .* ou fale com a gerência\. Política: /);
+    // reescrita que tira o conteúdo obrigatório: cliente recusado (fica fora do ar, o erro aparece no npm test e no admin)
+    for (const [k, v, falta] of [
+      ["avisoPrivacidade", "Aviso próprio da {loja}.", /falta: \{dias\}, \{contato\}, \{link\}, "apagar meus dados"/],
+      ["avisoPrivacidade", "Guardamos por {dias} dias. Para apagar, escreva *apagar meus dados*.", /falta: \{contato\}, \{link\}/],
+      ["apagarFeito", "Tudo certo!", /falta: \{n\}, "apagad"/],
+      ["apagarPendente", "Aguarde.", /falta: \{pedidos\}, "apagad"/],
+      ["apagarPergunta", "Tem certeza?", /falta: "apagar"/],
+      ["apagarDesistiu", "Ok.", /falta: "nada foi apagado"/],
+    ]) {
+      cfg.textos = { [k]: v };
+      const erros = clientes.validarCliente(cfg);
+      assert.ok(erros.some(e => e.includes(`textos.${k}`) && /texto de LGPD/.test(e) && falta.test(e)), `${k}: ${erros}`);
+      assert.equal(clientes.clientePorSlug("distribuidora-teste"), null, "cliente com texto de LGPD inválido fica fora");
+    }
+    // no MD do bot vale a mesma regra
+    const md = fs.readFileSync(new URL("../ramos/gas-agua/instrucoes.md", import.meta.url), "utf8");
+    assert.throws(() => lerInstrucoes(md.replace("- saudacao:", "- avisoPrivacidade: Aviso curto da {loja}.\n- saudacao:"), { arquivo: "g.md" }), /linha \d+\): "avisoPrivacidade" é texto de LGPD/);
+    assert.doesNotThrow(() => lerInstrucoes(md.replace("- saudacao:", "- avisoPrivacidade: Guardamos por {dias} dias. Para apagar: *apagar meus dados*{contato}.{link}\n- saudacao:"), { arquivo: "g.md" }));
+  } finally { cfg.privacidade = { contato: "", link: "" }; cfg.textos = {}; }
 });
 
 test("'apagar meus dados': pergunta, apaga sessão e anonimiza os pedidos do contato (só dele)", async () => {
@@ -65,7 +101,7 @@ test("'apagar meus dados': pergunta, apaga sessão e anonimiza os pedidos do con
   assert.ok(!h.includes(`wa.me/${de}`));
 
   r = await post(de, T("oi"));
-  assert.match(texto(r.cliente[0]), AVISO, "volta a ser contato novo");
+  assert.match(texto(r.cliente.at(-1)), AVISO, "volta a ser contato novo");
 });
 
 test("'apagar meus dados' + 'não' não apaga; funciona também com atendente", async () => {

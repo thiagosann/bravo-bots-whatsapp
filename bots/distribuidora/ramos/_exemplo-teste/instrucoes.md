@@ -4,6 +4,7 @@ nome: Exemplo de teste (assistência técnica)
 ramo: Assistência técnica (fictício, só para os testes)
 versao: 0.1.0
 status: teste
+atendimento: solicitacao
 ---
 
 # Exemplo de teste

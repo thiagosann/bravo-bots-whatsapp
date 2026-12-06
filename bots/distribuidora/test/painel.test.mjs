@@ -19,7 +19,7 @@ test("painel lista os pedidos do dia com senha; recarrega a cada 60 s", async ()
   const h = await r.text();
   assert.ok(h.includes(`<b>#${p.n}</b>`)); assert.ok(h.includes("Rua das Flores"));
   assert.match(h, /http-equiv="refresh" content="60"/);
-  assert.match(h, /name="csrf" value="[0-9a-f]{64}"/);
+  assert.match(h, /name="csrf" value="[0-9a-z]+\.[\w-]{16}\.[\w-]{43}"/);
 });
 
 test("painel sem senha ou com senha errada = 401", async () => {

@@ -67,6 +67,13 @@ function memCmd([c, k, ...a]) {
   throw new Error("memCmd: " + c);
 }
 
+// N-27: contador com prazo numa ida só: "SET chave 0 EX seg NX" cria a chave JÁ com o prazo (só se não existir) e o INCR
+// soma. Não existe mais o caso "INCR deu certo e o EXPIRE falhou" (chave sem prazo = bloqueio de senha para sempre).
+async function incrComPrazo(chave, seg) {
+  const [, v] = await pipe([["SET", chave, "0", "EX", String(seg), "NX"], ["INCR", chave]]);
+  return Number(v);
+}
+
 // Id da conversa: hash curto do telefone (as chaves e os endereços do painel de conversas não levam o número).
 export const idConversa = (wa) => crypto.createHash("sha256").update("conversa|" + String(wa)).digest("hex").slice(0, 20);
 export const ID_CONVERSA = /^[0-9a-f]{20}$/;
@@ -271,9 +278,9 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     // true só na 1ª vez dentro do prazo: o aviso de limite vai 1 vez
     async avisarLimite(wa, seg) { return (await cmd("SET", k(`lw:${idLimite(wa)}`), "1", "NX", "EX", String(seg))) === "OK"; },
     async pedidosHoje(wa) { return Number((await cmd("GET", k(`lp:${idLimite(wa)}:${st.hoje()}`))) || 0); },
-    async somarPedidoContato(wa) { const kp = k(`lp:${idLimite(wa)}:${st.hoje()}`); const v = await cmd("INCR", kp); if (v === 1) await cmd("EXPIRE", kp, String(2 * 86400)); return v; },
+    async somarPedidoContato(wa) { return incrComPrazo(k(`lp:${idLimite(wa)}:${st.hoje()}`), 2 * 86400); },
     // contadores do dia (sem dado pessoal)
-    async somar(nome, dia = st.hoje()) { const v = await cmd("INCR", k(`f:${dia}:${nome}`)); await cmd("EXPIRE", k(`f:${dia}:${nome}`), String(90 * 86400)); return v; },
+    async somar(nome, dia = st.hoje()) { return incrComPrazo(k(`f:${dia}:${nome}`), 90 * 86400); },
     async contador(nome, dia = st.hoje()) { return Number((await cmd("GET", k(`f:${dia}:${nome}`))) || 0); },
     async contadores(nomes, dia = st.hoje()) { const vs = (await cmd("MGET", ...nomes.map(x => k(`f:${dia}:${x}`)))) || []; return Object.fromEntries(nomes.map((x, i) => [x, Number(vs[i] || 0)])); },
     // mensagens enviadas que interessam ao webhook de status (ex.: aviso à equipe)
@@ -281,8 +288,28 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     async lerEnvio(wamid) { const v = wamid ? await cmd("GET", k(`w:${wamid}`)) : null; return v ? JSON.parse(v) : null; },
     // limite de tentativas de senha do painel (chave = hash do IP)
     async falhasSenha(id) { return Number((await cmd("GET", k(`rl:${id}`))) || 0); },
-    async registrarFalhaSenha(id, seg) { const v = await cmd("INCR", k(`rl:${id}`)); if (v === 1) await cmd("EXPIRE", k(`rl:${id}`), String(seg)); return v; },
+    async registrarFalhaSenha(id, seg) { return incrComPrazo(k(`rl:${id}`), seg); },
     async limparFalhasSenha(id) { await cmd("DEL", k(`rl:${id}`)); },
+
+    // ---------- IA (N-20, N-22): só contadores e o resultado já filtrado {intencao, itens:[{id,qtd}]}; nada do contato ----------
+    // N-22: resultado da IA por id de mensagem (reenvio da Meta e "Reprocessar" não chamam a IA de novo). 7 dias, como m:<id>.
+    async lerIA(msgId) { const v = msgId ? await cmd("GET", k(`ia:r:${msgId}`)) : null; if (v == null) return undefined; try { return JSON.parse(v).r ?? null; } catch { return undefined; } },
+    async guardarIA(msgId, r) { if (msgId) await cmd("SET", k(`ia:r:${msgId}`), JSON.stringify({ r: r ?? null }), "EX", String(7 * 86400)); },
+    // N-20: uso do dia (cliente e contato) e pausa do disjuntor
+    async usoIA(wa) {
+      const [p, d, c] = await pipe([["GET", k("ia:pausa")], ["GET", k(`f:${st.hoje()}:ia_chamada`)], ["GET", k(`ia:c:${idLimite(wa)}:${st.hoje()}`)]]);
+      return { pausada: !!p, dia: Number(d || 0), contato: Number(c || 0) };
+    },
+    async contarIA(wa) { await st.somar("ia_chamada"); await incrComPrazo(k(`ia:c:${idLimite(wa)}:${st.hoje()}`), 2 * 86400); },
+    async iaOk() { await cmd("DEL", k("ia:seq")); },
+    // falha seguida: soma; chegou a `falhas` = pausa a IA por `pausaSeg` e zera a sequência. true = acabou de pausar.
+    async iaFalhou(falhas, pausaSeg) {
+      await st.somar("ia_falhou");
+      const n = await incrComPrazo(k("ia:seq"), 86400);
+      if (n < falhas) return false;
+      await pipe([["SET", k("ia:pausa"), "1", "EX", String(pausaSeg)], ["DEL", k("ia:seq")]]);
+      return true;
+    },
 
     // ---------- admin (só agregados: nenhum dado pessoal sai daqui) ----------
     // Carimbo "o webhook recebeu mensagem deste número" (hora, sem nada do contato). 90 dias.
@@ -294,18 +321,18 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     // + 1 MGET dos pedidos + 4 da lista de conversas (se ligada).
     async resumoAdmin({ conversas = true, dias = 7 } = {}) {
       const hoje = st.hoje(), ds = Array.from({ length: dias }, (_, i) => somaDias(hoje, -i));
-      const CONT = ["aviso_falhou", "equipe_vazia", "msg_falhou", "envio_falhou"];
-      const r = await pipe([...ds.map(d => ["LRANGE", k(`d:${d}`), "0", "-1"]), ["MGET", ...CONT.map(x => k(`f:${hoje}:${x}`))], ["LLEN", k("falhas")], ["GET", k("ult_webhook")]]);
+      const CONT = ["aviso_falhou", "equipe_vazia", "msg_falhou", "envio_falhou", "ia_chamada", "ia_falhou", "ia_bloqueada"];
+      const r = await pipe([...ds.map(d => ["LRANGE", k(`d:${d}`), "0", "-1"]), ["MGET", ...CONT.map(x => k(`f:${hoje}:${x}`))], ["LLEN", k("falhas")], ["GET", k("ult_webhook")], ["GET", k("ia:pausa")]]);
       const ns = [...new Set(r.slice(0, dias).flatMap(l => l || []))];
       const vs = ns.length ? (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || [] : [];
       const peds = vs.map(v => { try { return v ? JSON.parse(v) : null; } catch { return null; } }).filter(p => p && p.status !== "cancelado");
       const soma = (l) => ({ n: l.length, total: Math.round(l.reduce((t, p) => t + Number(p.total || 0), 0) * 100) / 100 });
-      const [cont, fila, ult] = r.slice(dias);
+      const [cont, fila, ult, iaPausa] = r.slice(dias);
       const res = {
         pedidosHoje: soma(peds.filter(p => (p.dia || p.diaPedido) === hoje)),
         pedidosSemana: soma(peds.filter(p => ds.includes(p.dia || p.diaPedido))),
         contadores: Object.fromEntries(CONT.map((x, i) => [x, Number(cont?.[i] || 0)])),
-        falhasNaFila: Number(fila || 0), ultimoWebhook: Number(ult || 0) || null,
+        falhasNaFila: Number(fila || 0), ultimoWebhook: Number(ult || 0) || null, iaPausada: !!iaPausa,
         conversasAtivas: null, precisaAtendente: null, ultimaEntrada: null,
       };
       if (conversas) {
@@ -325,7 +352,7 @@ export function storeAdmin() {
   const k = (s) => "adm:" + s;
   return {
     async falhasSenha(id) { return Number((await cmd("GET", k(`rl:${id}`))) || 0); },
-    async registrarFalhaSenha(id, seg) { const v = await cmd("INCR", k(`rl:${id}`)); if (v === 1) await cmd("EXPIRE", k(`rl:${id}`), String(seg)); return v; },
+    async registrarFalhaSenha(id, seg) { return incrComPrazo(k(`rl:${id}`), seg); },
     async limparFalhasSenha(id) { await cmd("DEL", k(`rl:${id}`)); },
   };
 }

@@ -42,7 +42,12 @@ export function menuProdutos(cfg, saud, aviso = "") {
   };
 }
 const perguntaQtd = (cfg, p) => ({ tipo: "botoes", texto: T(cfg, "perguntaQtd", { produto: p.nome, preco: brl(p.preco) }), botoes: [{ id: "q:1", titulo: "1" }, { id: "q:2", titulo: "2" }, { id: "q:3", titulo: "3" }] });
-const perguntaMais = (s, cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaMais", { itens: linhasItens(s, cfg) }), botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] });
+// BUG-29: {itens} não tem tamanho fixo; se a pergunta passar de 1024 (corpo dos botões), os itens viram um resumo
+function perguntaMais(s, cfg) {
+  let texto = T(cfg, "perguntaMais", { itens: linhasItens(s, cfg) });
+  if (texto.length > 1024) texto = T(cfg, "perguntaMais", { itens: `• ${(s.itens || []).reduce((t, i) => t + i.qtd, 0)} itens de ${(s.itens || []).length} produtos — ${brl(subtotal(s, cfg))}` });
+  return { tipo: "botoes", texto, botoes: [{ id: "mais:sim", titulo: "Adicionar outro" }, { id: "mais:nao", titulo: "Não, continuar" }] };
+}
 const perguntaEndereco = (cfg) => txt(T(cfg, "perguntaEndereco") + (cfg.entrega?.area ? `\nAtendemos: ${cfg.entrega.area}.` : ""));
 const perguntaRef = (cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaReferencia"), botoes: [{ id: "ref:pular", titulo: "Pular" }] });
 const perguntaPag = (s, cfg) => ({ tipo: "botoes", texto: T(cfg, "perguntaPagamento", { total: brl(total(s, cfg)), entrega: taxaDe(s, cfg) ? ` (com entrega de ${brl(taxaDe(s, cfg))})` : "" }), botoes: cfg.pagamentos.map(p => ({ id: "pag:" + p.id, titulo: p.nome })) });
@@ -155,18 +160,9 @@ export function avisoPrivacidade(cfg) {
   const p = cfg.privacidade || {};
   return T(cfg, "avisoPrivacidade", { dias: cfg.retencaoDias || 90, contato: p.contato ? ` ou fale com ${p.contato}` : "", link: p.link ? ` Política: ${p.link}` : "" });
 }
-// Primeira mensagem do contato: o aviso vai no corpo da primeira lista/botões (cabe em 1024) ou numa mensagem antes.
-function comAviso(respostas, aviso) {
-  const i = respostas.findIndex(m => m.tipo === "lista" || m.tipo === "botoes");
-  if (i >= 0 && respostas[i].texto.length + aviso.length + 4 <= 1024) return respostas.map((m, j) => {
-    if (j !== i) return m;
-    const k = m.texto.indexOf("\n"); // depois da 1ª linha (saudação)
-    return { ...m, texto: k < 0 ? m.texto + "\n\n" + aviso : m.texto.slice(0, k) + "\n\n" + aviso + "\n\n" + m.texto.slice(k + 1) };
-  });
-  const t = respostas.findIndex(m => m.tipo === "texto");
-  if (t >= 0) return respostas.map((m, j) => j === t ? { ...m, texto: m.texto + "\n\n" + aviso } : m);
-  return [{ tipo: "texto", texto: aviso }, ...respostas];
-}
+// N-18: primeira mensagem do contato: o aviso de privacidade vai numa mensagem de texto PRÓPRIA (limite de 4096), logo
+// depois das respostas (saudação + 1ª pergunta); nunca cortado nem empurrado para fora do corpo de 1024 dos botões/lista.
+const comAviso = (respostas, aviso) => [...respostas, { tipo: "texto", texto: aviso }];
 
 // Repasse para humano: palavras e frases do MD ("## Repasse para humano"). Padrão do motor: atendente, humano, pessoa.
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -384,6 +380,8 @@ function passoBase(s, e, cfg) {
   if (RE_VOLTAR.test(t) && s.etapa !== "humano") {
     if (s.etapa === "corrigir") return irConfirmar(s); // volta ao resumo (validado)
     const vv = voltar(s, e, cfg); if (vv) return out(vv.sessao, [vv.pergunta]);
+    // BUG-27: já na 1ª pergunta (não há etapa anterior): repete a pergunta/menu, "voltar" nunca vira resposta
+    const p = perguntaDaEtapa(s, e, cfg); if (p) return out(s, [p]);
   }
 
   switch (s.etapa) {
@@ -494,17 +492,18 @@ function passoBase(s, e, cfg) {
 
   // Etapas genéricas do MD. Escolha: botão/lista, o texto da opção ou o número dela. Pergunta: texto livre com min/max/formato.
   function responderGenerica(s, g) {
+    const erroGen = (x) => (x.erro ? preencher(x.erro, { loja: cfg.nome }) : "");
     let valor;
     if (g.tipo === "escolha") {
       const m = esc.match(/^esc:([a-z0-9_]+):(\d+)$/);
       const i = m && m[1] === g.id ? Number(m[2]) : /^\d+$/.test(tp) ? Number(tp) - 1 : g.opcoes.findIndex(o => norm(o) === t || semPont(norm(o)) === tp);
       valor = g.opcoes[i];
-      if (valor == null) return out(s, [txt(g.erro || T(cfg, "escolhaInvalida")), perguntaGen(cfg, g)]);
+      if (valor == null) return out(s, [txt(erroGen(g) || T(cfg, "escolhaInvalida")), perguntaGen(cfg, g)]);
     } else {
       valor = String(e.texto || "").trim();
-      if (valor.length > g.max) return out(s, [txt(g.erro || T(cfg, "longoDemais", { oque: "O texto", max: g.max })), perguntaGen(cfg, g)]);
-      if (valor.length < g.min) return out(s, [txt(g.erro || T(cfg, "respostaCurta", { min: g.min })), perguntaGen(cfg, g)]);
-      if (g.formato === "numero" && !/^\d+([.,]\d+)?$/.test(valor)) return out(s, [txt(g.erro || T(cfg, "respostaNumero")), perguntaGen(cfg, g)]);
+      if (valor.length > g.max) return out(s, [txt(erroGen(g) || T(cfg, "longoDemais", { oque: "O texto", max: g.max })), perguntaGen(cfg, g)]);
+      if (valor.length < g.min) return out(s, [txt(erroGen(g) || T(cfg, "respostaCurta", { min: g.min })), perguntaGen(cfg, g)]);
+      if (g.formato === "numero" && !/^\d+([.,]\d+)?$/.test(valor)) return out(s, [txt(erroGen(g) || T(cfg, "respostaNumero")), perguntaGen(cfg, g)]);
     }
     const ns = { ...s, respostas: { ...(s.respostas || {}), [g.id]: valor } };
     // gatilho de repasse por opção escolhida ("## Repasse para humano" > escolhas)

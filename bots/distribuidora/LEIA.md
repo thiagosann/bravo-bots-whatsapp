@@ -61,9 +61,14 @@ Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os 
 | `PIX_CHAVE__<SLUG>` | não | Chave Pix mostrada a quem escolher Pix (sem ela: "Pix na entrega"). |
 | `WA_TOKEN__<SLUG>` | não | Token próprio do cliente; sem ele vale `WHATSAPP_TOKEN`. |
 
-**Compatibilidade (cliente `distribuidora-teste`)**: os nomes antigos continuam valendo e não precisam ser renomeados:
-`WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`. Se um dia existir `WA_PHONE_ID__DISTRIBUIDORA_TESTE`
-(ou `EQUIPE_WA__…`, `PAINEL_SENHA__…`, `PIX_CHAVE__…`, `WA_TOKEN__…`), o nome novo tem prioridade.
+**Compatibilidade (cliente `distribuidora-teste`, D2)**: este cliente aceita os nomes legados **e** os novos. Os antigos
+continuam valendo e não precisam ser renomeados: `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE`. Se
+existir `WA_PHONE_ID__DISTRIBUIDORA_TESTE` (ou `EQUIPE_WA__…`, `PAINEL_SENHA__…`, `PIX_CHAVE__…`, `WA_TOKEN__…`), o nome
+novo tem prioridade. O checklist do admin aceita os dois: com o legado, o item fica ✅ e diz "(nome antigo, aceito; o novo
+é …)". Tabela completa em `docs/clientes.md` §2. Clientes novos usam só os nomes novos.
+
+**Senhas (N-19)**: `ADMIN_SENHA` e cada senha de painel diferentes entre si. Repetida = painel(is) e/ou admin respondem 503
+"senhas repetidas" só para quem acerta a senha; `/admin` alerta (item "Senhas diferentes") com os slugs, nunca o valor.
 
 ## O que o bot faz (resumo)
 Abaixo, o bot `gas-agua` (distribuidora). Textos, ordem das perguntas, dados obrigatórios, limites e gatilhos de
@@ -147,8 +152,8 @@ bibliotecas. Senha: variável `ADMIN_SENHA` (o "usuário" da janela de senha é 
 | Endereço | O que mostra |
 |---|---|
 | `/admin` | contadores (bots carregados/com erro; clientes em teste, produção e inativos), o que falta na configuração geral (`WHATSAPP_TOKEN`, `APP_SECRET`, `VERIFY_TOKEN`, Redis, `ADMIN_SENHA` 20+) e alertas por cliente: variável faltando, senha do painel fraca, equipe vazia, avisos que falharam hoje, mensagens com erro na fila, config inválida |
-| `/admin/bots` | cada bot: nome, id, ramo, versão, status, etapas e clientes que o usam. MD inválido aparece com o erro de carga (escapado e cortado em 300 caracteres) |
-| `/admin/clientes` | cada cliente: nome, slug, bot, situação, número configurado (sim/não, nunca o valor), pedidos de hoje e dos últimos 7 dias (quantidade e total, sem cancelados, pelo dia da entrega), conversas ativas (24 h), "precisa de atendente", hora da última mensagem recebida; atalhos para o checklist, `/painel/<slug>` e `/painel/<slug>/conversas` |
+| `/admin/bots` | cada bot: nome, id, ramo, versão, status, tipo de atendimento, etapas e clientes que o usam. MD inválido aparece com o erro de carga (escapado e cortado em 300 caracteres) |
+| `/admin/clientes` | cada cliente: nome, slug, bot, situação, número configurado (sim/não, nunca o valor), pedidos de hoje e dos últimos 7 dias (quantidade e total, sem cancelados, pelo dia da entrega), conversas ativas (24 h), "precisa de atendente", hora da última mensagem recebida, IA hoje (chamadas / teto do dia, falhas, bloqueadas pelo teto, "pausada" pelo disjuntor; N-20); atalhos para o checklist, `/painel/<slug>` e `/painel/<slug>/conversas` |
 | `/admin/clientes/<slug>` | checklist de integração ✅/❌ (config, bot e status compatível, variáveis do cliente e gerais, senha 20+, webhook já recebeu mensagem deste número e quando, modelo de aviso, horário, aviso de privacidade N-7, ativo, status) com a instrução de cada pendência (onde fazer e o NOME exato da variável) e o link do webhook para copiar |
 | `/admin/novo-cliente` | formulário (nome, slug sugerido, bot válido, dias e horário, taxa, pagamentos, área) que **gera** o `clientes/<slug>/config.js` (copiar ou baixar), as 2 linhas do `clientes/index.js`, os nomes das variáveis a criar e o comando equivalente `npm run novo-cliente`. Não grava nada no servidor |
 
@@ -193,11 +198,18 @@ ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instala
 pela config, novo-bot), `test/ramo-generico.test.mjs` (2º ramo só com etapas genéricas, ponta a ponta), `test/ia.test.mjs`
 (IA desligada e ligada com `fetch` simulado; nenhuma chamada real), `test/registro.test.mjs` (listas do admin sem valores) e
 `test/admin.test.mjs` (login, limite, CSRF, nenhum valor de variável nas telas, checklist, isolamento, escape, gerador
-aceito pelo loader, carimbo do webhook e `/api/saude`). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
+aceito pelo loader, carimbo do webhook e `/api/saude`). Rodada final de 2026-12-06: `test/parser-limites.test.mjs` (N-17
+limites e tempo, N-26, BUG-22, BUG-25, BUG-29, `atendimento`), `test/rodada-final.test.mjs` (BUG-23/24 no painel e ao cliente,
+BUG-27, BUG-28, N-25/BUG-26, N-24, N-27, D2) e `test/senhas-ia.test.mjs` (N-19, N-20, N-22). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
 
 ## Publicar
 
-Só o que está no repositório vai para a Vercel (sem editar arquivos direto na Vercel). Vão só os arquivos de runtime:
+Só o que está no repositório vai para a Vercel (sem editar arquivos direto na Vercel). Comando: `cd bots/distribuidora &&
+npm run deploy:teste` (lista os arquivos, confere a lista de bloqueio, roda `npm test` e só então publica no projeto de
+teste). **Lista de bloqueio fixa (N-24)**, além do `.vercelignore`: `.env*`, `*.pem`, `*.key`, `*.p12`, `*.pfx`, `*.crt`,
+`.git/`, `.vercel/`, `node_modules/`, `*.log`, `.npmrc`, chave SSH e qualquer arquivo com `secret`, `token`, `senha`,
+`password` ou `credential` no nome: se algum desses fosse enviado, o script lista, recusa e para (nada é testado nem
+publicado). Vão só os arquivos de runtime:
 `api/`, `lib/`, `clientes/index.js`, `clientes/<slug>/config.js`, `ramos/<id>/instrucoes.md`, `public/`, `package.json`,
 `vercel.json` (`test/`, `scripts/`, `clientes/_modelo/`, `ramos/_*/` e este arquivo ficam de fora, ver `.vercelignore`).
 Os MD dos bots entram nas funções por `functions › includeFiles` do `vercel.json` e não são servidos como arquivo. Depois de publicar, conferir:

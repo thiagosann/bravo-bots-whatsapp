@@ -1,7 +1,7 @@
 // Lógica do painel admin (sem HTTP): checklist de integração, alertas e gerador de config de cliente.
 // Regra: variáveis de ambiente só são LIDAS para saber se existem (e o tamanho da senha); o valor nunca sai daqui.
-import { CLIENTES, validarCliente, conflitosEnv } from "./clientes.js";
-import { botPorId } from "./bots.js";
+import { CLIENTES, validarCliente, conflitosEnv, senhasRepetidas, erroDoBot } from "./clientes.js";
+import { botPorId, ERROS_BOTS } from "./bots.js";
 
 export const MIN_SENHA = 20;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -17,6 +17,9 @@ export const NOME_SITUACAO = { teste: "teste", producao: "produção", inativo: 
 const VERCEL = "Vercel › projeto › Settings › Environment Variables";
 const PUBLICAR = "Depois publique de novo (variável nova só vale no próximo deploy).";
 const umaDe = (ns) => lista(ns).length > 1 ? `uma destas: ${lista(ns).join(" ou ")}` : lista(ns)[0] || "(sem nome na config)";
+// D2: qual nome está em uso (o 1º com valor). Nome que não é o 1º da lista = nome antigo, aceito (ex.: distribuidora-teste)
+const usado = (ns, env) => lista(ns).find(n => env[n] != null && String(env[n]).trim() !== "") || "";
+const detVar = (ns, env) => { const u = usado(ns, env); return !u ? `variável: ${umaDe(ns)}` : u === lista(ns)[0] ? `variável: ${u}` : `variável: ${u} (nome antigo, aceito; o novo é ${lista(ns)[0]})`; };
 
 /** Variáveis globais do deploy (valem para todos os clientes). */
 export function itensGlobais(env = process.env) {
@@ -28,7 +31,17 @@ export function itensGlobais(env = process.env) {
     it("g_verify", "VERIFY_TOKEN (verificação do webhook)", temEnv("VERIFY_TOKEN", env), `${VERCEL}: criar VERIFY_TOKEN (texto longo qualquer; o mesmo vai em Meta › WhatsApp › Configuration › Verify token). ${PUBLICAR}`),
     it("g_redis", "Banco (Upstash Redis)", redisEnv(env), `Vercel › projeto › Storage: ligar o Upstash Redis (cria KV_REST_API_URL e KV_REST_API_TOKEN). Sem banco o webhook e os painéis ficam desligados. ${PUBLICAR}`),
     it("g_admin", `ADMIN_SENHA com ${MIN_SENHA}+ caracteres`, adm >= MIN_SENHA, `${VERCEL}: ${adm ? "trocar" : "criar"} ADMIN_SENHA com ${MIN_SENHA} ou mais caracteres. ${PUBLICAR}`),
+    senhasUnicas(env),
   ];
+}
+// N-19: senhas iguais (ADMIN_SENHA x painéis, painel x painel). Só os slugs aparecem, nunca o valor.
+function senhasUnicas(env) {
+  const r = senhasRepetidas(env);
+  const grupos = [...new Set([...r.clientes].filter(([, o]) => o.length).map(([s, o]) => [s, ...o].sort().join(" = ")))];
+  const ok = !r.admin.length && !grupos.length;
+  const det = [r.admin.length ? `ADMIN_SENHA = painel de ${r.admin.join(", ")}` : "", ...grupos.map(g => `mesma senha: ${g}`)].filter(Boolean).join(" · ");
+  return { id: "g_senhas", titulo: "Senhas diferentes (admin e cada painel)", estado: ok ? "ok" : "falta", detalhe: det,
+    faca: ok ? "" : `${VERCEL}: troque as senhas repetidas por senhas diferentes (gerenciador de senhas, 32+ caracteres). Enquanto isso os painéis afetados${r.admin.length ? " e o admin" : ""} respondem 503 "senhas repetidas". ${PUBLICAR}` };
 }
 
 /**
@@ -40,7 +53,13 @@ export function checklist(cfg, { env = process.env, origem = "", ultimoWebhook, 
   const itens = [], add = (id, titulo, ok, faca, detalhe = "", seFalta = "falta") => itens.push({ id, titulo, estado: ok ? "ok" : seFalta, detalhe, faca: ok ? "" : faca });
   const slug = cfg?.slug || "", ENV = envDoSlug(slug), arq = `clientes/${slug}/config.js`, e = cfg?.env || {};
   const erros = validarCliente(cfg);
-  add("config", "Configuração válida", !erros.length, `Corrija ${arq} (o npm test aponta o erro) e publique.`, erros.join(" · "));
+  // BUG-26: erro que vem do MD do bot aponta o MD, não a config do cliente
+  const doCliente = erros.filter(x => !erroDoBot(x)), mdBot = `ramos/${cfg?.bot || "<id>"}/instrucoes.md`;
+  add("config", "Configuração válida", !erros.length,
+    doCliente.length ? `Corrija ${arq} (o npm test aponta o erro) e publique.`
+      : ERROS_BOTS.some(b => b.id === cfg?.bot) ? `A config do cliente está certa; o erro está no MD do bot: corrija ${mdBot} (veja /admin/bots e rode npm test) e publique.`
+      : `O bot "${cfg?.bot || ""}" não existe: confira o campo bot em ${arq} ou crie o bot (npm run novo-bot) e publique.`,
+    doCliente.length ? doCliente.join(" · ") : `bot: ${mdBot}`);
   const conflito = conflitosEnv(CLIENTES.filter(c => validarCliente(c).length === 0)).get(slug);
   if (conflito) add("conflito", "Variáveis exclusivas deste cliente", false, `A variável ${conflito} está em mais de um cliente (os dois ficam fora do ar). Use um nome só deste cliente em ${arq}.`);
   const bot = botPorId(cfg?.bot);
@@ -51,17 +70,21 @@ export function checklist(cfg, { env = process.env, origem = "", ultimoWebhook, 
     bot ? `${bot.nome} (${bot.id} v${bot.versao}, ${bot.status === "producao" ? "produção" : "teste"})` : "");
 
   add("phoneId", "Número (Phone number ID) configurado", temEnv(e.phoneId, env),
-    `${VERCEL}: criar ${lista(e.phoneId)[0] || "WA_PHONE_ID__" + ENV} com o "Phone number ID" (Meta › app › WhatsApp › API Setup). ${PUBLICAR}`, `variável: ${umaDe(e.phoneId)}`);
+    `${VERCEL}: criar ${lista(e.phoneId)[0] || "WA_PHONE_ID__" + ENV} com o "Phone number ID" (Meta › app › WhatsApp › API Setup). ${PUBLICAR}`, detVar(e.phoneId, env));
   add("equipe", "Celular(es) da equipe", temEnv(e.equipe, env),
-    `${VERCEL}: criar ${lista(e.equipe)[0] || "EQUIPE_WA__" + ENV} com os celulares no formato 55DDNNNNNNNNN, separados por vírgula. ${PUBLICAR}`, `variável: ${umaDe(e.equipe)}`);
+    `${VERCEL}: criar ${lista(e.equipe)[0] || "EQUIPE_WA__" + ENV} com os celulares no formato 55DDNNNNNNNNN, separados por vírgula. ${PUBLICAR}`, detVar(e.equipe, env));
   const tamSenha = tamanhoEnv(e.senhaPainel, env);
   add("senhaPainel", "Senha do painel do cliente", tamSenha > 0,
-    `${VERCEL}: criar ${lista(e.senhaPainel)[0] || "PAINEL_SENHA__" + ENV} (senha que a equipe do cliente usa em /painel/${slug}). ${PUBLICAR}`, `variável: ${umaDe(e.senhaPainel)}`);
+    `${VERCEL}: criar ${lista(e.senhaPainel)[0] || "PAINEL_SENHA__" + ENV} (senha que a equipe do cliente usa em /painel/${slug}). ${PUBLICAR}`, detVar(e.senhaPainel, env));
+  const repetida = senhasRepetidas(env).clientes.get(slug);
+  add("senhaUnica", "Senha do painel diferente das outras (N-19)", !repetida,
+    `${VERCEL}: troque ${lista(e.senhaPainel)[0] || "PAINEL_SENHA__" + ENV} por uma senha só deste cliente (diferente da ADMIN_SENHA e das dos outros painéis). Enquanto for igual, o painel responde 503 "senhas repetidas". ${PUBLICAR}`,
+    repetida ? `igual a: ${repetida.length ? repetida.join(", ") : "ADMIN_SENHA"}` : "");
   add("senhaForte", `Senha do painel com ${MIN_SENHA}+ caracteres`, tamSenha >= MIN_SENHA,
     `${VERCEL}: trocar ${lista(e.senhaPainel)[0] || "PAINEL_SENHA__" + ENV} por uma senha de ${MIN_SENHA} ou mais caracteres (em produção o painel fica desligado com senha curta). ${PUBLICAR}`);
   const usaPix = (cfg?.pagamentos || []).some(p => p.id === "pix");
   add("pix", "Chave Pix (opcional)", temEnv(e.pix, env),
-    `Opcional${usaPix ? " (o cliente aceita Pix: sem a chave, a confirmação não mostra a chave)" : ""}: ${VERCEL}: criar ${lista(e.pix)[0] || "PIX_CHAVE__" + ENV}.`, lista(e.pix).length ? `variável: ${umaDe(e.pix)}` : "", "opcional");
+    `Opcional${usaPix ? " (o cliente aceita Pix: sem a chave, a confirmação não mostra a chave)" : ""}: ${VERCEL}: criar ${lista(e.pix)[0] || "PIX_CHAVE__" + ENV}.`, lista(e.pix).length ? detVar(e.pix, env) : "", "opcional");
   const proprio = lista(e.token).filter(n => n !== "WHATSAPP_TOKEN");
   add("tokenProprio", "Token próprio do número (opcional)", temEnv(proprio, env),
     `Opcional: sem ele vale o WHATSAPP_TOKEN geral. Para um token só deste cliente: ${VERCEL}: criar ${proprio[0] || "WA_TOKEN__" + ENV}.`, "", "opcional");
@@ -96,6 +119,7 @@ export function alertasCliente(cfg, resumo, env = process.env) {
   if (faltam.length) a.push(`variável faltando: ${faltam.join(", ")}`);
   const tam = tamanhoEnv(e.senhaPainel, env);
   if (tam > 0 && tam < MIN_SENHA) a.push(`senha do painel fraca (menos de ${MIN_SENHA} caracteres)`);
+  if (senhasRepetidas(env).clientes.has(cfg?.slug)) a.push("senha do painel repetida (igual à de outro painel ou à do admin): painel desligado");
   if (!temEnv(e.equipe, env) || resumo?.contadores?.equipe_vazia) a.push("equipe vazia: avisos de pedido não saem");
   if (resumo?.contadores?.aviso_falhou) a.push(`avisos que falharam hoje: ${resumo.contadores.aviso_falhou}`);
   if (resumo?.falhasNaFila) a.push(`mensagens com erro na fila: ${resumo.falhasNaFila}`);
@@ -180,7 +204,7 @@ export function gerarConfig(d, { slugsExistentes = CLIENTES.map(c => c?.slug) } 
     L.push(`  ],`);
   }
   if (pags.length) L.push(`  pagamentos: ${J(pags.map(p => PAGAMENTOS_BASE[p])).replace(/"(\w+)":/g, "$1: ")},`);
-  L.push(`  entrega: { taxa: ${taxa}, previsao: "30 a 50 minutos", area: ${J(area)} },`);
+  if (usaProdutos || (bot && bot.sequencia.includes("endereco"))) L.push(`  entrega: { taxa: ${taxa}, previsao: "30 a 50 minutos", area: ${J(area)} },`);
   if (!h24) {
     L.push(``);
     L.push(`  horario: {`);

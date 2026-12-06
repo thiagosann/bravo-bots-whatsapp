@@ -1,4 +1,4 @@
-// MODELO de cliente. Não edite este arquivo: rode `npm run novo-cliente -- <slug>` e edite a cópia em
+// MODELO de cliente. Não edite este arquivo: rode `npm run novo-cliente -- <slug> --bot <id>` e edite a cópia em
 // clientes/<slug>/config.js. Passo a passo completo em docs/clientes.md.
 //
 // REGRAS: aqui só entram DADOS (nada de token, senha, chave Pix ou telefone). O que é segredo ou dado pessoal
@@ -30,6 +30,7 @@ export default {
     senhaPainel: "PAINEL_SENHA__SLUG_ENV",  // obrigatória: senha do painel /painel/__SLUG__ (20+ caracteres)
   },
 
+  // [bloco produtos] (o npm run novo-cliente tira este bloco se o bot não tem a etapa "produto")
   // Produtos: id curto (a-z, 0-9, _ e -), nome (até 24 letras aparecem na lista), preço em reais.
   // Só os 9 primeiros aparecem na lista do WhatsApp; os outros só digitando o nome.
   // `apelidos` (opcional): palavras que o cliente pode digitar para achar o produto (ex.: "botijão").
@@ -37,7 +38,9 @@ export default {
     { id: "produto1", nome: "Produto exemplo 1", preco: 10.0, apelidos: [] },
     { id: "produto2", nome: "Produto exemplo 2", preco: 20.0 },
   ],
+  // [fim]
 
+  // [bloco pagamentos] (só se o bot tem a etapa "pagamento")
   // Formas de pagamento: de 1 a 3 (viram botões). `troco: true` pergunta "precisa de troco?".
   // O id "pix" mostra a chave Pix (variável env.pix) na confirmação.
   pagamentos: [
@@ -45,10 +48,13 @@ export default {
     { id: "dinheiro", nome: "Dinheiro", troco: true },
     { id: "cartao", nome: "Cartão na entrega" },
   ],
+  // [fim]
 
+  // [bloco entrega] (só se o bot tem a etapa "produto" ou "endereco")
   // taxa: em reais (0 = grátis, somada ao total). previsao: texto da confirmação.
   // area (opcional): texto mostrado junto da pergunta de endereço, ex.: "Centro, Aldeota e Meireles".
   entrega: { taxa: 0, previsao: "30 a 50 minutos", area: "" },
+  // [fim]
 
   // Horário de funcionamento no fuso acima. Dias: dom, seg, ter, qua, qui, sex, sab. Cada dia é uma lista de
   // faixas ["HH:MM", "HH:MM"] (pode ter mais de uma, ex.: almoço). Dia ausente ou [] = fechado.

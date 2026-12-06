@@ -2,12 +2,13 @@
 // O cliente (tenant) é descoberto por value.metadata.phone_number_id e resolvido uma vez por `value`.
 // Logs: nunca registrar telefone, nome, endereço ou texto do cliente.
 import crypto from "node:crypto";
-import { clientePorPhoneId, contexto, limites } from "../lib/clientes.js";
+import { clientePorPhoneId, clienteInvalidoPorPhoneId, contexto, limites } from "../lib/clientes.js";
 import { enviar, lerEntradas, textoRecebido, textoEnviado } from "../lib/wa.js";
 import { bancoOk, idConversa } from "../lib/store.js";
 import { passo, textoEquipe, confirmacaoCliente, brl, precisaIA } from "../lib/fluxo.js";
-import { mensagem } from "../lib/bots.js";
-import { iaLigada, interpretar } from "../lib/ia.js";
+import { mensagem, botPorId } from "../lib/bots.js";
+import { iaLigada, consultarIA } from "../lib/ia.js";
+import { NOME_NOVO } from "../lib/textos.js";
 import { log } from "../lib/log.js";
 
 // P3: comparação em tempo constante (hash dos dois lados: mesmo tamanho sempre)
@@ -124,7 +125,8 @@ async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
 }
 
 const T = mensagem; // config do cliente > MD do bot > padrão do motor
-const NOME_STATUS = { novo: "recebido, aguardando saída para entrega", saiu: "saiu para entrega", entregue: "entregue", cancelado: "cancelado" };
+// BUG-24: nome do status em "cadê meu pedido" conforme o tipo de atendimento do bot (rótulos do painel)
+const nomeStatus = (cfg, st) => ({ novo: NOME_NOVO[botPorId(cfg.bot)?.atendimento] || NOME_NOVO.entrega, saiu: T(cfg, "painelSaiu").toLowerCase(), entregue: T(cfg, "painelEntregue").toLowerCase(), cancelado: "cancelado" })[st] || st;
 
 async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   const { st, cfg } = ctx;
@@ -143,8 +145,9 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   const s = await st.getSessao(e.de);
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
   e.expirou = !s && !e.novoContato && await st.sessaoExpirou(e.de); // tinha pedido em andamento e a sessão venceu
-  // IA opcional (desligada por padrão): só texto livre que o roteiro não resolve sozinho; falha = roteiro normal
-  if (iaLigada(cfg) && precisaIA(s, e, cfg)) e.ia = await interpretar(e.texto, cfg, { cliente: ctx.slug });
+  // IA opcional (desligada por padrão): só texto livre que o roteiro não resolve sozinho; falha = roteiro normal.
+  // N-20/N-22: tetos por cliente e por contato, disjuntor, e resultado guardado por id de mensagem (reenvio não chama de novo)
+  if (iaLigada(cfg) && precisaIA(s, e, cfg)) e.ia = await consultarIA(ctx, e);
   const r = passo(s, e, cfg);
 
   if (r.apagarDados) { // LGPD: apaga sessão, marcas, histórico e falhas do contato; anonimiza os pedidos
@@ -157,7 +160,7 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   if (r.fechado) await st.delSessao(e.de); // BUG-17: fechado sem pedido agendado: a sessão antiga não continua
   if (r.consultarStatus) { // "cadê meu pedido": situação do último pedido do contato
     const p = await st.ultimoPedido(e.de);
-    const info = p ? T(cfg, "statusPedido", { n: p.n, status: NOME_STATUS[p.status] || p.status }) + (p.agendado && p.status === "novo" ? ` Entrega a partir das ${p.agendado}.` : "") : T(cfg, "semPedido");
+    const info = p ? T(cfg, "statusPedido", { n: p.n, status: nomeStatus(cfg, p.status) }) + (p.agendado && p.status === "novo" ? ` Entrega a partir das ${p.agendado}.` : "") : T(cfg, "semPedido");
     r.respostas = [{ tipo: "texto", texto: info }, ...r.respostas];
   }
 
@@ -232,7 +235,14 @@ async function carimbar(ctx) {
 // { ultimo, reenviar }: reenviar = alguma mensagem falhou e deve ser reenviada pela Meta.
 export async function processarValor(value, base = "", { reprocessar = false, ctx: ctxDado = null } = {}) {
   const cfg = ctxDado?.cfg || clientePorPhoneId(value?.metadata?.phone_number_id);
-  if (!cfg) { log("cliente_desconhecido", {}, "aviso"); return { ultimo: "cliente desconhecido", reenviar: false }; }
+  if (!cfg) {
+    // N-25 / BUG-26: número de um cliente cadastrado mas fora do ar por config/bot inválido: log com o slug e o bot (sem dado pessoal)
+    const inv = clienteInvalidoPorPhoneId(value?.metadata?.phone_number_id);
+    if (inv?.botInvalido) log("bot_invalido", { bot: inv.bot, cliente: inv.cliente }, "erro");
+    else if (inv) log("cliente_invalido", { cliente: inv.cliente, erros: inv.erros }, "erro");
+    else log("cliente_desconhecido", {}, "aviso");
+    return { ultimo: inv ? "cliente inválido" : "cliente desconhecido", reenviar: false };
+  }
   const ctx = ctxDado || contexto(cfg, base);
   if (!reprocessar && value.messages?.length) await carimbar(ctx);
   for (const stt of value.statuses || []) {

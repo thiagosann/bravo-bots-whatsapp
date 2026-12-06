@@ -127,9 +127,9 @@ test("store e webhook contra Redis real (ponte REST local)", { skip: pular }, as
   const sig = "sha256=" + crypto.createHmac("sha256", "seg").update(raw).digest("hex");
   const r = await wh.POST(new Request("https://bot.teste/api/webhook", { method: "POST", headers: { "x-hub-signature-256": sig }, body: raw }));
   assert.equal(r.status, 200);
-  assert.equal(enviados.filter(x => x.body.to === de).length, 1);
+  assert.equal(enviados.filter(x => x.body.to === de).length, 2, "menu + aviso de privacidade (mensagem própria)");
   assert.equal(await cli.cmd(["GET", "t:distribuidora-teste:m:wamid.int1"]), "1");
   await wh.POST(new Request("https://bot.teste/api/webhook", { method: "POST", headers: { "x-hub-signature-256": sig }, body: raw }));
-  assert.equal(enviados.filter(x => x.body.to === de).length, 1, "repetida não responde");
+  assert.equal(enviados.filter(x => x.body.to === de).length, 2, "repetida não responde");
   globalThis.fetch = fetchReal;
 });

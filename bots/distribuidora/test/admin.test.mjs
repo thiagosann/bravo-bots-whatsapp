@@ -124,7 +124,7 @@ test("CSRF: POST sem token, token errado, outra origem ou cross-site = 403; cert
   assert.equal(r.status, 200);
   assert.match(await r.text(), /clientes\/pizzaria-teste\/config\.js/);
   // a página de formulário traz o token
-  assert.match(await (await get("/admin/novo-cliente", AUTH)).text(), /name="csrf" value="[0-9a-f]{64}"/);
+  assert.match(await (await get("/admin/novo-cliente", AUTH)).text(), /name="csrf" value="[0-9a-z]+\.[\w-]{16}\.[\w-]{43}"/);
 });
 
 // ---------- nenhum valor de variável ----------

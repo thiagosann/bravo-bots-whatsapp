@@ -108,8 +108,8 @@ test("lote com várias mensagens: todas processadas, na ordem (OBS-19)", async (
   const s = await store.getSessao(de);
   assert.equal(s.etapa, "mais"); assert.deepEqual(s.itens, [{ id: "gas13", qtd: 2 }]);
   const resp = enviados.slice(antes).map(x => texto(x.body));
-  assert.equal(resp.length, 3);
-  assert.match(resp[0], /Olá!/); assert.match(resp[1], /Quantos\?/); assert.match(resp[2], /Anotado/);
+  assert.equal(resp.length, 4, "3 respostas + o aviso de privacidade (mensagem própria) do contato novo");
+  assert.match(resp[0], /Olá!/); assert.match(resp[1], /^🔒/); assert.match(resp[2], /Quantos\?/); assert.match(resp[3], /Anotado/);
 });
 
 test("N-10: /painel sem cliente = 404 sem revelar nenhum cliente; cliente desconhecido = 401 (igual ao existente)", async () => {

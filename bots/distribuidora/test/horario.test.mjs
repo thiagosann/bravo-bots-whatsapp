@@ -50,7 +50,7 @@ test("aceitarAgendado: false — fechado não abre pedido; se fechar no meio, n�
     let de = novoCliente();
     await comRelogio("2026-12-02T08:00:00Z", async () => {
       const r = await post(de, T("oi"));
-      assert.equal(r.cliente.length, 1);
+      assert.equal(r.cliente.length, 2, "aviso de fechado + aviso de privacidade (contato novo)");
       assert.match(texto(r.cliente[0]), /fechados agora\. Abrimos hoje às 07:00\. Mande uma mensagem/);
       assert.equal(await store.getSessao(de), null);
     });

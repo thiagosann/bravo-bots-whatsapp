@@ -4,6 +4,7 @@ nome: Bot de Gás e Água
 ramo: Distribuidora de gás e água (pedidos com entrega)
 versao: 1.0.0
 status: teste
+atendimento: entrega
 ---
 
 # Bot de Gás e Água

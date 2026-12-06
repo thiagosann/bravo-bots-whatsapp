@@ -20,12 +20,17 @@ const rodar = (tmp, ...a) => spawnSync(process.execPath, [SCRIPT, ...a, "--raiz"
 test("npm run novo-cliente cria clientes/<slug>/config.js válido e registra no índice", async () => {
   const tmp = copiaDosClientes();
   try {
+    // BUG-21: o teste não depende da lista real de clientes. Simula um repositório que já tem outro cliente registrado
+    // (como depois do 1º cliente real): o novo aparece no fim e os existentes continuam, na mesma ordem.
+    const existentes = (await import(pathToFileURL(path.join(RAIZ, "clientes", "index.js")).href)).default.map(c => c.slug);
+    assert.equal(rodar(tmp, "cliente-real-ja-existente", "--bot", "gas-agua").status, 0);
+    const antesDoNovo = [...existentes, "cliente-real-ja-existente"];
     const r = rodar(tmp, "pizzaria-centro", "--bot", "gas-agua", "Pizzaria Centro");
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /WA_PHONE_ID__PIZZARIA_CENTRO/);
     const lista = (await import(pathToFileURL(path.join(tmp, "clientes", "index.js")).href)).default;
-    assert.deepEqual(lista.map(c => c.slug), ["distribuidora-teste", "pizzaria-centro"]);
-    const c = lista[1];
+    assert.deepEqual(lista.map(c => c.slug), [...antesDoNovo, "pizzaria-centro"], "existentes continuam e o novo aparece");
+    const c = lista.find(x => x.slug === "pizzaria-centro");
     assert.deepEqual(validarCliente(c), []);
     assert.equal(c.nome, "Pizzaria Centro");
     assert.equal(c.ativo, false, "OBS-27: cliente novo nasce desligado");

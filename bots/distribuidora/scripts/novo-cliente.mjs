@@ -23,8 +23,21 @@ if (fs.existsSync(pasta)) sair(`clientes/${slug} já existe`);
 if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(bot)) sair(`bot "${bot}" inválido`);
 const mdBot = path.join(raiz, "ramos", bot, "instrucoes.md");
 if (!fs.existsSync(mdBot)) sair(`bot "${bot}" não existe (falta ramos/${bot}/instrucoes.md; crie com npm run novo-bot)`);
-try { lerInstrucoes(fs.readFileSync(mdBot, "utf8"), { arquivo: `ramos/${bot}/instrucoes.md` }); } catch (err) { sair(`o bot "${bot}" está inválido: ${err.message}`); }
-const modelo = fs.readFileSync(path.join(raiz, "clientes", "_modelo", "config.js"), "utf8");
+let info;
+try { info = lerInstrucoes(fs.readFileSync(mdBot, "utf8"), { arquivo: `ramos/${bot}/instrucoes.md` }); } catch (err) { sair(`o bot "${bot}" está inválido: ${err.message}`); }
+// BUG-28: a config segue o bot (como o gerador do /admin): sem produtos, pagamentos ou entrega se o bot não usa
+const usa = { produtos: info.sequencia.includes("produto"), pagamentos: info.sequencia.includes("pagamento"), entrega: info.sequencia.includes("produto") || info.sequencia.includes("endereco") };
+const blocos = (txt) => {
+  const out = []; let dentro = null;
+  for (const l of txt.split("\n")) {
+    const ini = l.match(/^\s*\/\/ \[bloco (\w+)\]/);
+    if (ini) { if (!Object.hasOwn(usa, ini[1])) sair(`bloco desconhecido no modelo: ${ini[1]}`); dentro = ini[1]; continue; }
+    if (dentro && /^\s*\/\/ \[fim\]/.test(l)) { dentro = null; continue; }
+    if (!dentro || usa[dentro]) out.push(l);
+  }
+  return out.join("\n");
+};
+const modelo = blocos(fs.readFileSync(path.join(raiz, "clientes", "_modelo", "config.js"), "utf8"));
 const ENV = slug.toUpperCase().replace(/-/g, "_");
 const conteudo = modelo
   .replace(/^\/\/ MODELO de cliente[\s\S]*?\n\/\/\n/, `// Cliente ${slug}. Criado por \`npm run novo-cliente\`. Explicação dos campos: comentários abaixo e docs/clientes.md.\n//\n`)
@@ -41,10 +54,10 @@ fs.writeFileSync(path.join(pasta, "config.js"), conteudo);
 fs.writeFileSync(indice, idx);
 console.log(`Criado clientes/${slug}/config.js (bot "${bot}", status "teste", ativo: false) e registrado em clientes/index.js.
 Próximos passos (docs/clientes.md):
-  1. Edite clientes/${slug}/config.js (nome, produtos, preços, pagamentos, horário, entrega).
+  1. Edite clientes/${slug}/config.js (${["nome", ...(usa.produtos ? ["produtos e preços"] : []), ...(usa.pagamentos ? ["pagamentos"] : []), "horário", ...(usa.entrega ? ["entrega"] : []), "privacidade"].join(", ")}).
   2. Peça ao Thiago para criar na Vercel (só ele cola os valores):
        WA_PHONE_ID__${ENV}   EQUIPE_WA__${ENV}   PAINEL_SENHA__${ENV}
-       opcionais: PIX_CHAVE__${ENV}   WA_TOKEN__${ENV}
+       opcionais: ${usa.pagamentos ? `PIX_CHAVE__${ENV}   ` : ""}WA_TOKEN__${ENV}
   3. npm test (tem de passar) e publique.
   4. O cliente nasce com ativo: false (não atende nem abre o painel). Depois de conferir tudo e com o OK do Thiago,
      mude para ativo: true e publique de novo.`);

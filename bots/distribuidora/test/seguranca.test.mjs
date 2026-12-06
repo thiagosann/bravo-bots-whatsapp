@@ -30,14 +30,14 @@ test("N-3: acima de N mensagens por minuto o bot ignora, avisa 1 vez e loga sem 
   cfg.limites = { msgsPorMinuto: 3 };
   try {
     const de = novoCliente();
-    for (let i = 0; i < 3; i++) assert.equal((await post(de, T("oi"))).cliente.length, 1);
+    for (let i = 0; i < 3; i++) assert.equal((await post(de, T("oi"))).cliente.length, i ? 1 : 2, "1ª: + aviso de privacidade");
     const { r, logs } = await capturarLogs(() => post(de, T("oi")));
     assert.equal(r.cliente.length, 1); assert.match(texto(r.cliente[0]), /muitas mensagens seguidas/);
     assert.ok(logs.some(l => l.includes('"evento":"limite_contato"') && l.includes('"tipo":"minuto"')));
     assert.ok(!logs.some(l => l.includes(de)), "log sem telefone");
     assert.equal((await post(de, T("oi"))).cliente.length, 0, "aviso só 1 vez");
     assert.ok(!diag.chaves().some(k => k.includes(":l") && k.includes(de)), "chaves de limite sem o telefone");
-    assert.equal((await post(novoCliente(), T("oi"))).cliente.length, 1, "outro contato segue normal");
+    assert.equal((await post(novoCliente(), T("oi"))).cliente.length, 2, "outro contato segue normal (menu + aviso de privacidade)");
   } finally { delete cfg.limites; }
 });
 

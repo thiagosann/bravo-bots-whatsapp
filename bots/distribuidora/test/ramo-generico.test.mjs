@@ -31,7 +31,9 @@ test("ramo genérico ponta a ponta: escolha, pergunta com validação, nome, res
   const m0 = r.cliente[0];
   assert.match(texto(m0), /^Olá! Aqui é a assistência Conserta Já \(teste\)\./, "saudação do MD com {loja}");
   assert.match(texto(m0), /Qual aparelho precisa de conserto\?/);
-  assert.match(texto(m0), /🔒/, "aviso de privacidade do núcleo na 1ª mensagem");
+  assert.doesNotMatch(texto(m0), /🔒/, "N-18: aviso fora do corpo da lista");
+  assert.match(texto(r.cliente[1]), /^🔒 Guardamos seu nome, telefone e os dados do seu atendimento por até 90 dias/, "aviso neutro (BUG-23) em mensagem própria");
+  assert.doesNotMatch(texto(r.cliente[1]), /entreg|endereço/);
   assert.deepEqual(opcoes(m0), ["Geladeira", "Fogão", "Máquina de lavar", "Outro"], "4 opções = lista");
   assert.equal(m0.interactive.type, "list");
 

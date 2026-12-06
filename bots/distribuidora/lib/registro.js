@@ -10,7 +10,7 @@ const configurada = (nomes, env) => [].concat(nomes || []).some(n => env[n] != n
 export function listarBots({ bots = BOTS, erros = ERROS_BOTS, clientes = CLIENTES } = {}) {
   const usa = (id) => clientes.filter(c => c?.bot === id).map(c => c.slug);
   return [
-    ...[...bots.values()].map(b => ({ id: b.id, nome: b.nome, ramo: b.ramo, versao: b.versao, status: b.status, valido: true,
+    ...[...bots.values()].map(b => ({ id: b.id, nome: b.nome, ramo: b.ramo, versao: b.versao, status: b.status, atendimento: b.atendimento, valido: true,
       etapas: b.sequencia.length, clientes: usa(b.id) })),
     ...erros.map(e => ({ id: e.id, nome: null, ramo: null, versao: null, status: null, valido: false, erro: e.erro, etapas: 0, clientes: usa(e.id) })),
   ].sort((a, b) => a.id.localeCompare(b.id));

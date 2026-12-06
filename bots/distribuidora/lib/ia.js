@@ -78,3 +78,31 @@ export async function interpretar(texto, cfg, { env = process.env, fetch: f = gl
     return null;
   } finally { clearTimeout(relogio); }
 }
+
+// ---------- tetos de custo (N-20) e cache por mensagem (N-22) ----------
+// Padrões (cada cliente pode mudar em `ia` da config; faixas em lib/clientes.js IA_FAIXAS):
+//   maxPorDia: chamadas por cliente por dia · maxPorContatoDia: por contato por dia
+//   disjuntorFalhas: falhas seguidas que pausam a IA · pausaMin: minutos de pausa
+export const TETOS_IA = { maxPorDia: 100, maxPorContatoDia: 5, disjuntorFalhas: 5, pausaMin: 10 };
+export const tetosIA = (cfg) => ({ ...TETOS_IA, ...Object.fromEntries(Object.entries(cfg?.ia || {}).filter(([k]) => Object.hasOwn(TETOS_IA, k))) });
+
+/**
+ * O que o webhook chama. Mesma mensagem (mesmo id: reenvio da Meta ou "Reprocessar" do painel) = resultado guardado, sem
+ * chamar a API de novo. Acima do teto do dia (cliente ou contato) ou com o disjuntor aberto = null sem chamar (o roteiro segue).
+ * Nunca lança por causa da IA; erro do banco sobe (o webhook trata como qualquer falha de processamento).
+ */
+export async function consultarIA(ctx, e, { interpretarFn = interpretar } = {}) {
+  const { st, cfg, slug } = ctx;
+  const guardada = e.id ? await st.lerIA(e.id) : undefined;
+  if (guardada !== undefined) { log("ia_repetida_sem_chamar", { cliente: slug }); return guardada; }
+  const t = tetosIA(cfg);
+  const uso = await st.usoIA(e.de);
+  const motivo = uso.pausada ? "disjuntor" : uso.dia >= t.maxPorDia ? "teto_cliente_dia" : uso.contato >= t.maxPorContatoDia ? "teto_contato_dia" : "";
+  if (motivo) { log("ia_bloqueada", { cliente: slug, motivo }, "aviso"); await st.somar("ia_bloqueada"); return null; }
+  await st.contarIA(e.de);
+  const r = await interpretarFn(e.texto, cfg, { cliente: slug });
+  if (r) await st.iaOk();
+  else if (await st.iaFalhou(t.disjuntorFalhas, t.pausaMin * 60)) log("ia_pausada", { cliente: slug, falhas: t.disjuntorFalhas, minutos: t.pausaMin }, "erro");
+  if (e.id) await st.guardarIA(e.id, r);
+  return r;
+}

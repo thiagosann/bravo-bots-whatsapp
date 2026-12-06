@@ -71,7 +71,7 @@ test("pedido completo: 2 produtos, endereço curto recusado, dinheiro com troco,
 
 test("mensagem repetida (mesmo id) não gera resposta", async () => {
   const de = novoCliente();
-  assert.equal((await post(de, T("oi"), { id: "wamid.repetida" })).cliente.length, 1);
+  assert.equal((await post(de, T("oi"), { id: "wamid.repetida" })).cliente.length, 2, "menu + aviso de privacidade");
   assert.equal((await post(de, T("oi"), { id: "wamid.repetida" })).cliente.length, 0);
 });
 
