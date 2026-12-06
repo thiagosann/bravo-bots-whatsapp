@@ -1,6 +1,6 @@
 # Segurança, privacidade e políticas (seguranca-bots)
 
-Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
+**Terceira revisão em 2026-12-06 (seção 1.2.2: MD/parser, IA, admin, registro, saúde, deploy; achados N-17 a N-27; checklist final na seção 7).** Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
 Regra: sem fonte oficial, o item fica [A CONFIRMAR]. Nada aqui é parecer jurídico.
 Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
 
@@ -71,12 +71,56 @@ de produção `dpl_76N5BeLixdjYTLUuvJzxYXvCELHG` conferido no ar.
 | N-10 | **RESOLVIDO** | slug inexistente = 401 idêntico ao do cliente existente (também com senha errada e sem banco); `/painel` sem cliente = 404 sem revelar nenhum slug. Testes "N-10/N-11: ...", "N-10: /painel sem cliente...", "BUG-16: ..." e N-1 (senha errada sem banco) |
 | N-11 | **RESOLVIDO** | cliente `ativo: false` não abre painel nem conversas (401 igual a inexistente). Teste "N-10/N-11: ..." |
 | N-12 | **RESOLVIDO** | a mesma variável de senha, equipe ou Pix em dois clientes = os dois recusados na carga (log `variavel_em_mais_de_um_cliente`). Teste "N-12: ..." |
-| N-13 | ABERTO (aceito no teste) | sem mudança |
+| N-13 | PARCIAL (2026-12-06) | IP do limite confiável: a Vercel sobrescreve `X-Forwarded-For` (fonte oficial, ver 1.2.2); sobra IPv6 e log de quem muda status |
 | N-14 | **RESOLVIDO** | `try/catch` em GET/POST do painel e das conversas (500 "erro temporário", log `erro_painel` só com o código), `fetch` do Redis com `AbortSignal.timeout(5000)` e erro sem chave/texto do Redis. Teste "N-14: ..." |
 | N-15 | **RESOLVIDO** | `engines.node` = `">=22"`; deploy aceito pela Vercel (aviso dela: ">=22" sobe sozinho a cada versão maior; o projeto está em 26.x). Teste "N-15: ..." |
 | N-16 | ABERTO | atendimento manual (4.5) |
 | P3 VERIFY_TOKEN | **RESOLVIDO** | ver tabela 1.1 |
 | OBS-27 | **RESOLVIDO** | `npm run novo-cliente` cria o cliente com `ativo: false` (`novo-cliente.test.mjs`) |
+
+### 1.2.2 Terceira revisão (2026-12-06): bots por MD, IA, admin, registro, saúde e deploy
+
+Escopo: `lib/instrucoes.js`, `lib/bots.js`, `lib/registro.js`, `lib/ia.js`, `api/admin.js`, `lib/admin.js`, `api/saude.js`, `scripts/deploy-teste.mjs`, `vercel.json`, `.vercelignore`, mais o deploy no ar (só GET e 1 POST sem assinatura). Nenhum código alterado. `npm test`: 177 testes verdes (Node 22). Nenhuma senha foi tentada (sem força bruta).
+
+**Status dos achados que estavam abertos**
+
+| Id | Status em 2026-12-06 | Observação |
+|---|---|---|
+| P0 GLP/Meta | ABERTO (Thiago) | sem mudança; continua o maior risco de negócio (seção 5) |
+| N-4 apagamento | ABERTO (aceito) | `m:`/`w:`/`pk:` por até 7 dias; documentar no contrato |
+| N-5 credencial compartilhada | ABERTO (Thiago) | agora também vale para a chave da IA (uma só para todos os clientes, ver N-20) |
+| N-7 contato/link de privacidade | ABERTO | o checklist do admin já mostra o item (`lib/admin.js:81`), mas `validarCliente` ainda não recusa produção sem os dois campos |
+| N-13 IP do limite de senha | **PARCIAL** | a Vercel **sobrescreve** `X-Forwarded-For` e não repassa IP externo (fonte oficial: vercel.com/docs/headers/request-headers, lida em 2026-12-06), então usar o primeiro item (`api/admin.js:32`, `api/painel.js`) é correto e o IP é confiável. Sobra: IPv6 gira de endereço (limitar por /64) e atrás de NAT um atacante bloqueia a equipe (429 vale até para a senha certa, `api/admin.js:53`). Isso muda se algum dia houver proxy na frente (Cloudflare): aí o cabeçalho passa a ser do proxy |
+| N-16 acesso/portabilidade | ABERTO | manual |
+| Retenção 90 dias, `?dia=` livre, telefone completo no painel | ABERTO (decisão do Thiago) | sem mudança |
+| Token temporário da Meta, secret scanning | ABERTO (Thiago) | sem mudança |
+
+**O que foi conferido e está correto nesta rodada**
+- **Admin só agrega (modelo cumprido).** Nenhum caminho de `api/admin.js` devolve telefone, nome de cliente final, endereço, texto de conversa ou valor de variável. `resumoAdmin` (`lib/store.js:295-318`) lê pedidos e conversas só para contar e devolve números e horas; as variáveis passam por `temEnv`/`tamanhoEnv` (`lib/admin.js:10-11`), só existência e tamanho; o que aparece é o NOME da variável. O que é texto (nome do negócio, nome do bot, erro de carga, `detalhe` do checklist) passa por `esc()`; o único script usa nonce e não usa `innerHTML`; a CSP é `default-src 'none'` com nonce. Os testes `admin.test.mjs` ("nenhuma resposta contém valor de variável", "isolamento", "escape") cobrem isso.
+- **Sem enumeração de slugs no admin.** Verificado no ar: `/admin`, `/admin/clientes`, `/admin/clientes/<slug>`, `/admin/bots`, `/admin/novo-cliente`, `/api/admin?p=bots` e POST sem senha = 401 idêntico (17 bytes). Slug existente e inexistente em `/painel/<slug>` = 401 idêntico; `/painel` = 404 sem nome. Sem `ADMIN_SENHA` o admin dá 401 para tudo (`api/admin.js:50`).
+- **Basic auth + CSRF + limite do admin:** hash dos dois lados com `timingSafeEqual` (`:55`), CSRF por HMAC mais Origin/Sec-Fetch-Site (`:69-74`, reaproveita `origemOk`), 10 erros por 15 min por hash de IP no Redis com fallback em memória (`:35-45`), 20+ caracteres imposto na Vercel (`:63`).
+- **MD não injeta HTML:** o texto do MD vai para o WhatsApp como texto puro; no painel de pedidos o rótulo das perguntas passa por `esc()` dentro de `<pre>` (`api/painel.js:~168`); em conversas tudo é `textContent` (`api/conversas.js:7`); no admin tudo escapado. MD não muda preço, total, taxa nem pagamento (vêm da config do cliente).
+- **MD empacotado, mas não servido (no ar):** `/ramos/gas-agua/instrucoes.md`, `/ramos/_modelo/...`, `/lib/ia.js`, `/lib/bots.js`, `/clientes/.../config.js`, `/scripts/deploy-teste.mjs`, `/package.json`, `/vercel.json`, `/.vercelignore`, `/LEIA.md`, `/test/...`, `/.env`, `/.git/config` = 404. Que o MD está dentro do pacote da função prova-se porque `webhook` e `admin` (que importam `lib/bots.js`, que lê `ramos/` na carga) respondem 503/401 em vez de 500. `ramos/_*/` fora do deploy (`.vercelignore:7`).
+- **`/api/saude`** devolve só `{"ok":true,"versao":"0.6.0","commit":null}` (no ar e em `api/saude.js`): sem cliente, sem variável, sem leitura de banco, não carrega bots. Aceito: revela a versão do motor.
+- **Registro (`lib/registro.js`):** devolve só booleanos de variável, nome e bot; não copia `process.env`.
+- **IA desligada hoje:** exige `IA_ATIVA=1` + `ANTHROPIC_API_KEY` + `ia.ativa: true` no cliente + bot com pedido (`lib/ia.js:15-16`); `distribuidora-teste` tem `ia.ativa: false`. Para a API vai só o texto da mensagem (até 500 caracteres), o MD do bot e o catálogo, sem telefone nem nome do perfil (`lib/ia.js:27-45`, teste "sem dados do contato"); a chave só vai no cabeçalho e nunca é logada; timeout de 2,5 s (teto 8 s) com `AbortController`; qualquer falha, recusa ou JSON ruim = `null` e o roteiro segue (`:52-79`). A resposta da IA é filtrada contra o catálogo (id existente, quantidade 1 a `quantidade.max`); preço e total nunca vêm da IA; o roteiro sempre mostra o resumo e exige "Confirmar" (`lib/fluxo.js:461-463`), então uma injeção não fecha pedido sozinha.
+- **`scripts/deploy-teste.mjs`:** não tem credencial (usa `VERCEL_TOKEN` do ambiente ou o proxy da sessão; `"dummy"` como valor de reserva); publica só no projeto fixo `PROJ`/`TEAM`/`NOME`; roda `npm test` com `execSync` antes e para se falhar (`:16`); sem `--ir` só lista os arquivos. Pontos fracos em N-24.
+
+**Achados novos**
+
+| Prio | Id | Achado | Onde | Correção proposta |
+|---|---|---|---|---|
+| P1 | N-17 | **Um MD pode travar todos os clientes (ReDoS cúbico).** A regex de título de seção `^##\s+(.+?)\s*#*\s*$` demora tempo cúbico em linha de título com muitos espaços no fim. Medido aqui: 1000 espaços = 0,14 s, 2000 = 1,1 s, 4000 = 10 s; 20000 não terminou em 2 min. O MD é lido na carga do módulo (`lib/bots.js:29`), importada por webhook, painel, conversas e admin: uma única linha ruim em QUALQUER bot trava a partida de todas as funções (todos os clientes, não só os do bot). Vem de commit (acidente de colar texto ou ato mal-intencionado); o `npm test` do deploy também trava, o que ao menos impede a publicação por `deploy:teste`, mas não impede um deploy pela integração Git da Vercel, se ela estiver ligada [A CONFIRMAR] | `lib/instrucoes.js:63` (também `:38` percorre o arquivo inteiro sem limite) | Antes de qualquer regex: recusar arquivo > 64 KB e linha > 2000 caracteres (erro do bot, só ele fica fora); trocar a regex por `l.startsWith("##")` + `trim()` + remoção manual de `#` finais. Teste novo com 100000 espaços (tem de falhar em < 100 ms). Documentar o limite em `docs/instrucoes-bot.md` |
+| P1 | N-18 | **MD ou `textos` do cliente podem mudar textos de LGPD sem revisão.** `CHAVES_MENSAGEM` inclui `avisoPrivacidade`, `apagarPergunta`, `apagarFeito`, `apagarPendente`, `limiteMensagens`...; nada confere que o aviso ainda tem `{dias}` e "apagar meus dados", nem que `apagarFeito` não promete algo falso. O próprio teste `lgpd.test.mjs:29` troca o aviso por "Aviso próprio da {loja}." e passa. Além disso, mensagem longa pode empurrar o aviso para fora do corte da Meta (1024 caracteres em botões/lista, `lib/wa.js:39,41`), e o aviso some em silêncio | `lib/instrucoes.js:28-29,103-110`, `lib/clientes.js:114`, `lib/fluxo.js:154-164`, `lib/wa.js:39-41` | Lista de chaves protegidas (`avisoPrivacidade`, `apagar*`): o parser do MD recusa; a config do cliente só pode sobrescrever se o texto contiver `{dias}` e "apagar meus dados" (validação em `validarCliente`). Mandar o aviso como mensagem de texto separada (limite 4096) em vez de colar na primeira. Regra de processo: mudança em `ramos/**` e em `textos` exige o OK do Thiago registrado em `docs/decisoes.md` (CODEOWNERS no GitHub) |
+| P1 | N-19 | **A senha do admin pode ser igual à de um painel de cliente (ou duas senhas de clientes iguais) e nada alerta.** A seção 3.5 afirma "separada das senhas dos clientes", mas é só convenção: `validarCliente` compara apenas NOMES de variável (N-12), nunca os valores. Quem conhece a senha de um cliente e ela for igual à do admin vê os agregados de todos | `lib/admin.js:22-31,57-61,90-103`, `lib/clientes.js:153-163` | Em `itensGlobais` e `alertasCliente`, comparar os valores por hash (em memória, sem exibir) entre `ADMIN_SENHA` e cada `senhaPainel`, e entre clientes: item vermelho "senha repetida em X e Y" (sem mostrar o valor). Em produção, o admin responde 503 se `ADMIN_SENHA` for igual a qualquer senha de painel. Teste novo. Gerar cada senha com gerenciador (32+ caracteres aleatórios) |
+| P1 (antes de ligar a IA) | N-20 | **IA sem teto de custo.** Só há o limite por contato (30 msgs/min, 300/dia, `lib/clientes.js:150`); cada mensagem de texto livre no passo do produto pode chamar a API (`api/webhook.js:147`). Números descartáveis (cada um com 300/dia) e as repetições de N-22 não têm limite por cliente nem global; a chave é uma só para todos os clientes (N-5). Preço do modelo [A CONFIRMAR] em docs/custos.md | `lib/ia.js:52-57`, `api/webhook.js:147`, `lib/clientes.js:150` | Controles mínimos (todos antes de `IA_ATIVA=1`): (1) contador `t:<slug>:ia:<dia>` com `INCR`+`EXPIRE`; acima de `cfg.ia.maxPorDia` (padrão 100) a IA não é chamada e o roteiro segue; (2) máximo de 5 chamadas por contato/dia; (3) disjuntor: 5 falhas seguidas = IA pausada 10 min (log `ia_pausada`); (4) contador de chamadas e de falhas no painel admin (só números); (5) chave Anthropic exclusiva deste projeto, com **limite de gasto mensal definido pelo Thiago no console da Anthropic** [A CONFIRMAR onde fica a opção]; (6) log de tokens usados por cliente (sem texto). Teste: acima do limite, `fetch` não é chamado |
+| P1 (antes de ligar a IA) | N-21 | **O texto livre do cliente final vai para um terceiro (Anthropic) e o aviso de privacidade não diz isso.** O comentário de `lib/ia.js:5` diz "nada de endereço", mas o passo do produto aceita qualquer texto de até 500 caracteres e o cliente pode escrever nome, endereço ou outro dado ali. É um suboperador novo (transferência internacional, art. 33) que não está no contrato nem em 4.6. Retenção e treino da API [A CONFIRMAR em docs.anthropic.com / política de privacidade e termos comerciais; não afirmar "não guarda" sem fonte] | `lib/ia.js:44`, `lib/fluxo.js:274-285` (`precisaIA`), `lib/textos.js:17` | Antes de ligar: (a) aviso de privacidade com uma frase ("mensagens de pedido podem ser lidas por um sistema de IA de terceiros para entender o pedido"), só quando `ia.ativa`; (b) incluir a Anthropic como suboperador no contrato e na 4.6; (c) a IA só roda na 1ª mensagem do contato após o aviso; (d) mascarar sequências de 8+ dígitos e e-mails antes de enviar; (e) corrigir o comentário. Decisão do Thiago + advogado |
+| P2 | N-22 | **IA chamada de novo em cada repetição** (a Meta reenvia até 3 vezes após erro 500, e "Reprocessar" do painel passa de novo): custo e latência multiplicados no pior momento (banco fora). **Injeção de prompt:** o pior efeito é a IA devolver `intencao: "atendente"` (avisa a equipe, no máximo 1 aviso por 10 min por contato) ou até `quantidade.max` unidades (20 por padrão, até 99 se o MD mandar) de itens do catálogo; o cliente vê o resumo e confirma. Texto do cliente e instruções do MD vão juntos no mesmo prompt (`system` vs `user` ajuda, não é garantia) | `api/webhook.js:129,147`, `lib/ia.js:30-44`, `lib/fluxo.js:373` | Não chamar a IA em `reprocessar` nem na repetição da mesma mensagem (guardar o resultado na marca `m:<id>` por 60 s). Limitar a IA a no máximo 10 unidades por item e 3 itens. Manter a confirmação final obrigatória (teste que garante que nenhum caminho da IA cria pedido sem "Confirmar") |
+| P2 | N-23 | **Identificadores da IA sem fonte oficial conferida.** `claude-haiku-5-5`, `anthropic-version: 2026-10-21`, `thinking: {type:"disabled"}` e `output_config` não foram confirmados nesta revisão. Se algum estiver errado, toda chamada falha (o roteiro segue, sem dano), mas o log só mostra `http_400` | `lib/ia.js:10-12,41-42` | **[A CONFIRMAR]** na documentação oficial da Anthropic antes de ligar; um teste manual com 1 chamada real (aprovado pelo Thiago) e o log `ia_ok`/`ia_falhou` por motivo |
+| P2 | N-24 | **`deploy-teste.mjs` envia do disco, não do git, e só filtra pelo `.vercelignore`.** Um `.env`, `.env.local`, chave ou arquivo de anotação que esteja na pasta (o `.gitignore` cobre o git, não este script) seria enviado à Vercel; o script também aceita `node_modules` só se estiver ignorado, e imprime a lista mas não pede confirmação. Publica com `target: "production"` no projeto de teste (aceitável, é o único) | `scripts/deploy-teste.mjs:9-14,26` | Lista de bloqueio fixa no código (`.env*`, `*.pem`, `*.key`, `.git/`, `.vercel/`, `node_modules/`, `*.log`) que aborta o deploy se achar algo assim; conferir que `TEAM`/`PROJ` batem com o projeto de teste antes de publicar; `npm test` roda com o ambiente da pessoa: nunca exportar `ANTHROPIC_API_KEY`/Redis reais na sessão que roda o deploy (os testes limpam o Redis, `test/ajuda.mjs:4`, mas não a chave da IA) |
+| P2 | N-25 | **Bot com MD inválido deixa o cliente mudo sem alerta ativo.** O erro vai para o log (`bot_invalido`) e para `/admin/bots`, mas `clientesValidos()` tira o cliente e o webhook responde 200 "cliente desconhecido" sem log do slug (`api/webhook.js:235`): as mensagens dos clientes finais somem sem resposta e sem reenvio da Meta. Em produção isso é indisponibilidade silenciosa | `lib/clientes.js:164-169`, `api/webhook.js:235`, `lib/bots.js:32` | Distinguir "phone_id desconhecido" de "cliente com configuração inválida" (log `cliente_invalido` com slug e motivo); card vermelho no admin (já existe) mais o contador do dia; para cliente em produção, o `npm test` do deploy tem de carregar TODOS os ramos e falhar se algum estiver inválido (conferir que `instrucoes.test.mjs` já faz isso para os de `ramos/`) |
+| P3 | N-26 | **Parser usa `in` em objetos comuns:** `- constructor: texto` na Triagem é aceito como etapa (`sequencia[0]` vira uma função; medido) e `validacoes` aceita nomes como `toString` (erro não tratado, o bot só fica fora). Falha só em tempo de conversa daquele bot. A seção "Proibido" **não é aplicada pelo roteiro**: só vira texto do prompt da IA e documentação; não deve ser vendida ao cliente como bloqueio | `lib/instrucoes.js:121,131,171,183,332` | Trocar por `Object.hasOwn` (ou `Map`); escrever em `docs/instrucoes-bot.md` que "Proibido" é orientação para a IA, não filtro |
+| P3 | N-27 | Detalhes do admin: (a) o token CSRF é determinístico (HMAC da senha) e nunca muda até a senha mudar; se vazar em print, vale como pista para ataque offline à senha (inviável com 20+ aleatórios); (b) `registrarFalhaSenha` faz `INCR` e `EXPIRE` em dois comandos: se o segundo falhar, o IP fica bloqueado sem prazo (`lib/store.js:328`); (c) cada abertura do admin lê TODOS os pedidos de 7 dias e TODAS as conversas de cada cliente só para contar (`lib/store.js:295-316`): custo e tempo crescem com o uso e todos os dados pessoais passam pela memória da função do admin (não saem, mas ampliam o impacto de um bug futuro) | `api/admin.js:69`, `lib/store.js:295-331` | (a) incluir um sal aleatório guardado no Redis e rotacionável; (b) `SET chave 1 EX seg NX` + `INCR`, ou script único; (c) contadores incrementais por dia (`t:<slug>:n:<dia>`) em vez de varredura; até lá, cachear o resumo por 60 s |
 
 ### 1.3 O que foi verificado e está correto
 - **Isolamento entre clientes:** o cliente vem só de `value.metadata.phone_number_id` (`api/webhook.js:113`) depois da assinatura; id desconhecido, inativo ou repetido em dois clientes = ignorado (`lib/clientes.js:165-171`). Forjar um `phone_number_id` exige o `APP_SECRET` (assinatura cobre o corpo inteiro). Todas as chaves do Redis passam por `k()` com prefixo `t:<slug>:` e o slug é validado (`lib/store.js:32,40-41`); slug não aceita ":" nem maiúsculas, então `t:a:` e `t:a-b:` nunca colidem. Painel: slug do caminho com regex `[a-z0-9-]+` e busca exata na lista (`api/painel.js:160,214`); a senha, o token CSRF e o limite de tentativas são por cliente (`:176,193`), então a senha de A não abre B. Pedido `n` é sequência por cliente (`pedido:seq` com prefixo).
@@ -105,6 +149,7 @@ Regra geral: todos ficam só nas variáveis de ambiente da Vercel (projeto do cl
 | `PIX_CHAVE` | Chave Pix mostrada ao cliente ao pagar [confirmar uso no catálogo; aparece em `lib/catalogo.js` ou como variável] | Média (pública por natureza, mas é dado do cliente da Bravo) | Thiago | Quando a distribuidora trocar a chave | Trocar a chave junto ao banco; atualizar a variável |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` / `_TOKEN`) | Acesso total de leitura e escrita ao Redis com todos os dados pessoais | Crítica | Thiago (Vercel, Upstash) | Rotacionar token no Upstash a cada 90 dias ou se vazar | Rotacionar no Upstash, atualizar na Vercel, reimplantar; avaliar notificação de incidente (4.7) |
 | `ADMIN_SENHA` | Acesso ao painel admin da Bravo (`/admin`): agregados de vendas de todos os clientes e checklist | Alta (dado comercial de todos os clientes; não dá acesso a dados pessoais) | Só a Bravo (Thiago e sócio) | 20+ caracteres aleatórios; trocar a cada 90 dias e na saída de alguém | Trocar na Vercel e publicar; nenhum painel de cliente é afetado |
+| `ANTHROPIC_API_KEY` / `IA_ATIVA` | Chave da IA opcional (hoje desligada) e a chave geral que a liga (`=1`) | Crítica (gera custo e envia texto de clientes finais a um terceiro) | Só o Thiago | Chave exclusiva do projeto, com limite de gasto no console; rotacionar a cada 90 dias | Revogar no console, remover `IA_ATIVA`, publicar; conferir cobrança (N-20, N-21) |
 | `WHATSAPP_API_VERSION` | Versão da Graph API | Nenhuma | Thiago | Atualizar ao fim do suporte da versão [A CONFIRMAR em developers.facebook.com] | n/a |
 
 Boas práticas:
@@ -135,7 +180,7 @@ Cada mensagem recebida gera pelo menos uma mensagem enviada. Hoje a janela de 24
 
 ### 3.5 Painel admin (`/admin`) — modelo de acesso
 - **Quem acessa**: só a Bravo, com a senha `ADMIN_SENHA` (variável da Vercel, 20+ caracteres; colada pelo Thiago). É
-  separada das senhas dos clientes e não abre os painéis deles.
+  separada das senhas dos clientes por convenção e não abre os painéis deles; **o código ainda não impede nem alerta se o valor for igual ao de um painel (N-19)**.
 - **Autenticação**: Basic auth (o mesmo esquema dos painéis, realm próprio "Admin Bravo"), comparação em tempo constante.
   Sem `ADMIN_SENHA` = 401 para tudo, igual a senha errada (nenhuma dica). Na Vercel, senha com menos de 20 caracteres = 503
   "senha fraca" só para quem acerta. 10 erros em 15 min por IP = 429; a chave é global (`adm:rl:<hash do IP>`, sem IP em claro
@@ -247,64 +292,61 @@ Nada entra sem decisão do Caio e sem passar pela frente Plataforma. Repositóri
 - **Decisões necessárias do Caio:** escopo do bot (só triagem/horário/agendamento, sem conteúdo de caso), local de armazenamento, retenção, quem é controlador, mensagens permitidas, contrato com operador.
 - Meta: a política de "serviços profissionais" tem requisitos próprios [A CONFIRMAR].
 
-## 7. Checklist antes de cliente real
+## 7. Checklist final "antes do primeiro cliente real" (atualizado em 2026-12-06)
 
-Marcar cada item com data e responsável no diário.
+Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, decisão); **[E]** = a equipe faz (dev-bots, qa-bots, arquiteto-bots, seguranca-bots). Marcar cada item com data e responsável no diário. Nada vai para cliente real sem o OK do Thiago registrado em `docs/decisoes.md` (regra 2 do CLAUDE.md).
 
-**Meta e conta**
-- [ ] Resposta (por escrito) sobre venda de gás GLP e água na plataforma [A CONFIRMAR]; plano B decidido
-- [ ] Empresa verificada no Gerenciador de Negócios; número próprio (não o de teste)
-- [ ] Usuário do Sistema com token permanente e permissões mínimas
-- [ ] Modelo de mensagem aprovado para aviso à distribuidora fora da janela de 24 h
-- [ ] Política de privacidade publicada e informada no app da Meta, [A CONFIRMAR]
-- [ ] Duplo fator na Meta, Vercel, Upstash e GitHub
+**A. Meta e conta (todas [T])**
+- [ ] [T] Resposta por escrito da Meta ou de um parceiro oficial sobre vender gás GLP e água no WhatsApp [A CONFIRMAR]; plano B decidido (P0)
+- [ ] [T] Empresa verificada no Gerenciador de Negócios; número próprio (não o de teste)
+- [ ] [T] Usuário do Sistema com token permanente e permissões mínimas, um por cliente se o controlador for diferente (N-5)
+- [ ] [T] Colar na Vercel: `WHATSAPP_TOKEN` (ou `WA_TOKEN__<SLUG>`), `APP_SECRET`, `VERIFY_TOKEN`, Redis, `ADMIN_SENHA`, `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>`; marcar como Sensitive se o plano permitir [A CONFIRMAR]
+- [ ] [T] Senhas (`ADMIN_SENHA` e cada `PAINEL_SENHA__*`) com 32+ caracteres aleatórios, todas **diferentes entre si** (N-19), datas de rotação anotadas
+- [ ] [T] Modelo de mensagem de aviso aprovado na Meta (4 parâmetros) e política de privacidade informada no app [A CONFIRMAR]
+- [ ] [T] Duplo fator em Meta, Vercel, Upstash, GitHub e Anthropic; secret scanning ligado no GitHub
 
-**Segredos**
-- [ ] Todas as variáveis da seção 2 preenchidas na Vercel (só pelo Thiago); nenhuma em arquivo, commit ou diário
-- [ ] Secret scanning ativo no repositório; histórico do git conferido
-- [ ] `VERIFY_TOKEN` e `PAINEL_SENHA` aleatórios e longos; datas de rotação anotadas
+**B. Código e testes**
+- [x] [E] Webhook falha fechado sem `APP_SECRET`; painel com comparação constante, limite e CSRF; logs sem dado pessoal; aviso e "apagar meus dados"; isolamento `t:<slug>:`; N-1, N-2, N-3, N-6, N-8, N-9, N-10, N-11, N-12, N-14, N-15 (rodadas anteriores)
+- [x] [E] Admin só com agregados, sem valor de variável, CSRF, limite, CSP com nonce (testado e conferido no ar)
+- [ ] [E] **N-17** limite de tamanho e fim do ReDoS no parser do MD (bloqueia tudo: sem isso um MD ruim derruba todos os clientes)
+- [ ] [E] **N-18** chaves de LGPD protegidas no MD e na config; aviso em mensagem própria
+- [ ] [E] **N-19** alerta e bloqueio de senha repetida (admin x painéis x entre clientes)
+- [ ] [E] N-7 `validarCliente` recusa cliente ativo em produção sem `privacidade.contato` e `link`
+- [ ] [E] N-24 lista de bloqueio no `deploy-teste.mjs`; N-25 log `cliente_invalido` e teste que carrega todos os ramos; N-26 `Object.hasOwn`
+- [ ] [E] Conferir o deploy no ar depois de cada mudança (GET: 404 nos arquivos, 401 no admin e no painel, `/api/saude` 200)
+- [ ] [E] Apagamento testado ponta a ponta no ar com número de teste e dado fictício; QA roda o roteiro completo (`docs/testes/distribuidora.md`)
+- [ ] [E] Alerta ativo para falha de processamento (hoje só o painel e o admin mostram) e para bot inválido (N-25)
 
-**Código**
-- [x] Webhook falha fechado sem `APP_SECRET` (`api/webhook.js:129-132`, testado)
-- [x] Painel: comparação constante, limite de tentativas, CSRF
-- [x] Logs sem dado pessoal
-- [x] Aviso de privacidade e "apagar meus dados" implementados
-- [x] Isolamento por prefixo `t:<slug>:` testado
-- [x] N-1: Redis obrigatório em produção (sem fallback em memória) — 2026-12-01
-- [x] N-2: falha ao processar não perde o pedido (liberar marca, contador, alerta) — 2026-12-01
-- [x] N-3: limite de mensagens e pedidos por telefone — 2026-12-02 (valores padrão a confirmar com o Thiago)
-- [x] N-6: cabeçalhos de segurança no `vercel.json` (frame, CSP, nosniff, referrer) — 2026-12-02
-- [x] N-8: limite de tamanho do texto livre e sem prévia de link no aviso à equipe — 2026-12-02
-- [x] N-9: senha do painel com mínimo de 20 caracteres imposto — 2026-12-02 (a senha atual da Vercel precisa ter 20+)
-- [ ] N-7: `privacidade.contato` e `privacidade.link` obrigatórios
-- [ ] Janela do `?dia=` e máscara de telefone no painel (decisão do Thiago)
-- [x] Teste de falha do Redis e de repetição após erro (automático: `resiliencia.test.mjs`, BUG-07 e N-14)
-- [x] Node 22 ou mais novo (N-15) — 2026-12-02
+**C. IA (só se for ligar; hoje está desligada e deve ficar assim até tudo abaixo)**
+- [ ] [E] N-20 teto por cliente/dia, por contato/dia, disjuntor, contadores no admin, teste "acima do limite não chama a API"
+- [ ] [E] N-22 sem IA em repetição/reprocesso; limite de unidades; teste de que nenhum caminho da IA cria pedido sem "Confirmar"
+- [ ] [E] N-21 (d) mascarar número longo e e-mail antes de enviar; aviso de privacidade com a frase da IA
+- [ ] [T] Aprovar o custo mensal e criar chave Anthropic exclusiva com limite de gasto no console [A CONFIRMAR onde]; colar `ANTHROPIC_API_KEY` e `IA_ATIVA=1`
+- [ ] [T] Incluir a Anthropic como suboperador no contrato (N-21); advogado avalia transferência internacional
+- [ ] [E] N-23 conferir modelo, versão da API e parâmetros na documentação oficial; 1 chamada real de teste aprovada pelo Thiago
+- [ ] [T] Só então `ia: { ativa: true }` no cliente (OK registrado em `docs/decisoes.md`)
 
-**LGPD**
-- [ ] Contrato/termo de tratamento de dados assinado com a distribuidora (advogado)
-- [ ] Controlador, contato do responsável e encarregado definidos
-- [ ] Aviso de privacidade no início da conversa implementado
-- [ ] `retencaoDias` do cliente definido com a distribuidora; backups e logs verificados
-- [ ] Apagamento testado ponta a ponta no ar com número de teste e dado fictício (os testes automáticos já cobrem o código)
-- [ ] Plano de incidente escrito
-- [ ] Token Meta próprio do cliente; banco/projeto separados ou risco de credencial compartilhada aceito por escrito (N-5)
-- [ ] Região/transferência internacional avaliada [A CONFIRMAR]
+**D. LGPD e contrato (todas [T], com advogado)**
+- [ ] [T] Contrato/termo de tratamento de dados com a distribuidora (finalidade, dados, retenção, subprocessadores: Meta, Vercel, Upstash, Anthropic se ligada; incidente; devolução)
+- [ ] [T] Controlador, contato do responsável (`privacidade.contato`) e encarregado definidos; página da política publicada (`privacidade.link`)
+- [ ] [T] `retencaoDias` e janela de `?dia=` / máscara do telefone no painel decididos com a distribuidora
+- [ ] [T] Token Meta próprio e banco/projeto separados por cliente de outro controlador, ou risco aceito por escrito (N-5)
+- [ ] [T] Região dos dados e transferência internacional avaliadas [A CONFIRMAR]; backups do Upstash e logs da Vercel verificados
+- [ ] [T] Plano de incidente escrito (quem avisa quem; prazo da ANPD [A CONFIRMAR])
 
-**Operação**
-- [ ] OK do Thiago registrado em `docs/decisoes.md` (regra 2 do CLAUDE.md)
-- [ ] Custos aprovados pelo Thiago (Vercel pago para uso comercial, Upstash, Meta) [valores A CONFIRMAR]
-- [ ] Equipe da distribuidora treinada: senha do painel, atendimento humano, "apagar dados"
-- [ ] Alerta para falha de processamento (webhook 200 sempre)
-- [ ] Revisão trimestral desta lista
+**E. Operação**
+- [ ] [T] Custos aprovados (Vercel comercial, Upstash, Meta, Anthropic se ligada) [valores A CONFIRMAR]
+- [ ] [T] Equipe da distribuidora treinada: senha do painel, atendimento humano, "apagar dados"; número de teste e celulares cadastrados só no teste
+- [ ] [E] Revisão trimestral desta lista e rotação de senhas a cada 90 dias
 
-## 8. Depende do Thiago
-1. Consulta à Meta/parceiro sobre GLP e água (P0) e decisão sobre plano B.
-2. Colar todos os segredos na Vercel; ativar 2FA; criar Usuário do Sistema.
-3. Aprovar as correções de código N-1, N-2, N-3, N-6, N-7, N-8, N-9 para o dev-bots aplicar (P1 e P2 desta revisão).
-4. Contratar advogado para contrato de tratamento, base legal e aviso de privacidade.
-5. Definir retenção com a distribuidora e quem é o responsável por apagamentos.
-6. Aprovar custos (Vercel comercial, Upstash, Meta).
-7. Caio: qualquer decisão sobre o escritório.
-8. Ativar secret scanning no GitHub e conferir o Node da Vercel (22 ou mais).
-9. Decidir: janela de dias e máscara de telefone no painel; limites por contato; banco/token separado por cliente (N-5).
+**Escritório Caio Medeiros:** fora desta lista; nada entra sem decisão do Caio (seção 6).
+
+## 8. Depende do Thiago (resumo)
+1. Meta/parceiro: GLP e água por escrito (P0) e plano B.
+2. Colar todos os segredos na Vercel, senhas diferentes de 32+ caracteres, 2FA em todas as contas, Usuário do Sistema, secret scanning no GitHub.
+3. Aprovar para o dev-bots: N-17, N-18, N-19 (P1, bloqueiam cliente real), N-7, N-24, N-25 (P2).
+4. IA: decidir se liga; se sim, aprovar custo, criar chave com limite de gasto, aceitar a Anthropic como suboperador e autorizar a chamada de teste (N-20 a N-23). Enquanto não: `IA_ATIVA` fica sem valor.
+5. Advogado: contrato de tratamento, base legal, aviso de privacidade, transferência internacional.
+6. Decidir retenção, janela de dias e máscara de telefone no painel, limites por contato, banco/token por cliente (N-5).
+7. Aprovar custos (Vercel comercial, Upstash, Meta).
+8. Caio: qualquer decisão sobre o escritório.
