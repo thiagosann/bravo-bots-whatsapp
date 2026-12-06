@@ -3,11 +3,15 @@
 > Autor: `arquiteto-bots` · 2026-12-06. Analisa `docs/visao-bot-unico.md` (texto da Muse, ainda **não aprovado** pelo Thiago).
 > Base: `CLAUDE.md` (regras 1–7), `arquitetura.md`, `roadmap.md`, `integracoes.md`, `seguranca.md`, `clientes.md`, `custos.md`
 > e o código em `bots/distribuidora/` (140 testes verdes em 2026-12-06, `node --test test/*.test.mjs`).
-> Formato proposto do pacote: `docs/ecossistemas.md`. Nada aqui foi implantado, contratado ou mudado no código.
+> **Decisões do Thiago já tomadas (2026-12-06, via gerente):** (1) fica em Node na Vercel, salvo motivo forte
+> (viabilidade em `decisoes.md`); (2) "treinamento" = cada bot terá um arquivo Markdown de instruções
+> (`bots/<bot>/instrucoes.md`) usado de fato pelo motor, com IA opcional e desligada; o formato desse arquivo será
+> especificado pelo `dev-bots` junto com a implementação; (3) haverá um painel admin tipo CRM; (4) o 2º ramo fica para
+> depois, a escolher. Nada aqui foi implantado, contratado ou mudado no código.
 
 **Resumo em uma frase:** a visão é, na essência, o que o motor já é (um motor, uma configuração por cliente, roteiro
-fixo, dados separados, painel por cliente); o que falta é transformar a configuração de hoje num **pacote de
-segmento declarativo** (etapas, variações, regras de repasse) e provar com um 2º segmento. Quatro pontos da
+fixo, dados separados, painel por cliente); o que falta é o motor passar a ler as **instruções do bot**
+(`bots/<bot>/instrucoes.md`: etapas, variações, regras de repasse) em vez do roteiro fixo de gás. Quatro pontos da
 "arquitetura proposta" e dos "papéis" conflitam com regras do projeto: n8n/Evolution, IA como "treinamento",
 Coexistência e Muse/Claude-Inbox; advocacia conflita com a regra 6.
 
@@ -34,13 +38,13 @@ automático; não inclui a parte manual da Meta) · **CONFLITA** (com qual regra
 
 | # | Item | Situação | Prova ou motivo |
 |---|---|---|---|
-| P1 | Nome e segmento | **FALTA** · 0,5 d | `nome` existe na config; não existe o campo `pacote`/segmento nem a pasta `pacotes/`. Fase F1 de `ecossistemas.md`. |
-| P2 | Produtos e serviços, com variações | **FALTA** · 2–3 d | Produtos, preço e apelidos existem (`clientes/*/config.js`, teste "'gás' ambíguo mostra só as opções de gás"). Não há variação (com/sem vasilhame, tamanho) nem opções (sabores, borda). Fase F3. |
+| P1 | Nome e segmento | **FALTA** · 0,5 d | `nome` existe na config; o segmento não é declarado em lugar nenhum. Entra no `instrucoes.md`. |
+| P2 | Produtos e serviços, com variações | **FALTA** · 2–3 d | Produtos, preço e apelidos existem (`clientes/*/config.js`, teste "'gás' ambíguo mostra só as opções de gás"). Não há variação (com/sem vasilhame, tamanho) nem opções (sabores, borda). |
 | P3 | Preços e formas de pagamento | **FEITO** | `produtos[].preco`, `pagamentos` (1 a 3, `troco`), chave Pix por variável. Testes: "Pix sem chave configurada avisa...", "BUG-14: troco...", "BUG-08: pedido grava nome e preço do item". |
-| P4 | Perguntas de triagem em ordem | **FALTA** · 3–4 d | A ordem está fixa no `switch` de `passoBase` (produto → qtd → mais → endereço → referência → pagamento → troco → nome → confirmar). Passar a ordem para o pacote é o maior trabalho. Fase F2. |
-| P5 | Dados obrigatórios | **FALTA** · 1 d | Hoje fixos em `pendencia()`. Precisa vir do pacote (ex.: endereço só se for entrega). Fase F2. |
-| P6 | Regras de repasse | **FALTA** · 1–2 d | Só existem duas regras fixas: pedido confirmado → equipe; "atendente" → equipe. Faltam destino por regra (cozinha, vendedor), repasse por item/valor e "não entendi 3 vezes". Fase F3. |
-| P7 | Tom de voz e mensagens padrão | **FEITO** (ressalva) | `TEXTOS_PADRAO` sobrescrevível por `textos` na config. Teste: "aviso de privacidade usa contato/link da config e pode ser sobrescrito". Ressalva: 6 perguntas ainda estão escritas no código (`perguntaQtd`, `perguntaMais`, `perguntaRef`, `perguntaTroco`, `perguntaNome`, Corrigir); 0,5 d, entra na F2. |
+| P4 | Perguntas de triagem em ordem | **FALTA** · 3–4 d | A ordem está fixa no `switch` de `passoBase` (produto → qtd → mais → endereço → referência → pagamento → troco → nome → confirmar). Passar a ordem para o `instrucoes.md` é o maior trabalho. |
+| P5 | Dados obrigatórios | **FALTA** · 1 d | Hoje fixos em `pendencia()`. Precisa vir do `instrucoes.md` (ex.: endereço só se for entrega). |
+| P6 | Regras de repasse | **FALTA** · 1–2 d | Só existem duas regras fixas: pedido confirmado → equipe; "atendente" → equipe. Faltam destino por regra (cozinha, vendedor), repasse por item/valor e "não entendi 3 vezes". |
+| P7 | Tom de voz e mensagens padrão | **FEITO** (ressalva) | `TEXTOS_PADRAO` sobrescrevível por `textos` na config. Teste: "aviso de privacidade usa contato/link da config e pode ser sobrescrito". Ressalva: 6 perguntas ainda estão escritas no código (`perguntaQtd`, `perguntaMais`, `perguntaRef`, `perguntaTroco`, `perguntaNome`, Corrigir); 0,5 d. |
 | P8 | Área de entrega ou agendamento | **FALTA** · 1–1,5 d (área); agendamento por horário fica para depois do MVP (3–5 d) | Existe `entrega.area` (só texto) e taxa única; pedido feito fora do horário fica agendado para a abertura (teste "BUG-04"). Falta taxa/recusa por bairro e marcação de horário (serviço). |
 
 ### 1.3 Exemplos da visão
@@ -49,15 +53,15 @@ automático; não inclui a parte manual da Meta) · **CONFLITA** (com qual regra
 |---|---|---|---|
 | E1 | Gás e água: P13, P45, água 20 L; endereço, pagamento, horário; vai para o vendedor | **FEITO** (menos o vasilhame) | `clientes/distribuidora-teste/config.js`; teste "pedido completo: 2 produtos, endereço curto recusado, dinheiro com troco". "Com ou sem vasilhame" depende de P2. |
 | E2 | Advocacia | **CONFLITA** | Regra 6 (projeto do Caio separado; passa pelo Caio e pela frente Plataforma) e regra 3 (dado sensível). Ver §2.d. |
-| E3 | Pizzaria | **FALTA** · 1,5–2 d (depois de P2, P4, P6) | Exige tamanhos, sabores (meia a meia), bordas, entrega/retirada e observações. Exemplo completo em `ecossistemas.md` §5.2. |
+| E3 | Pizzaria | **FALTA** · adiado (decisão do Thiago: 2º ramo para depois, a escolher) | Exigiria tamanhos, sabores (meia a meia), bordas, entrega/retirada e observações. |
 
 ### 1.4 Arquitetura proposta
 
 | # | Item | Situação | Prova ou motivo |
 |---|---|---|---|
 | A1 | WhatsApp Business + Coexistência | **CONFLITA** | Decisão 3 do `roadmap.md` (chip novo dedicado) e decisão de 01/12 em `decisoes.md` (comprar chip novo); Coexistência exige ser Tech Provider ou Solution Partner. Ver §2.c. |
-| A2 | n8n (ou Make, Typebot, Evolution API) | **CONFLITA** | Regra 7 (o repositório é a fonte; a Vercel recebe o que está aqui) e o "API oficial da Meta" do `CLAUDE.md` (Evolution). Ver §2.a. |
-| A3 | IA com o núcleo + o pacote | **CONFLITA** (conciliável) | Regra de ouro do `roadmap.md` ("roteiro fixo antes de IA") e v3 (IA só para entender texto livre). Ver §2.b. |
+| A2 | n8n (ou Make, Typebot, Evolution API) | **CONFLITA** (resolvido pelo Thiago) | Regra 7 e o "API oficial da Meta" do `CLAUDE.md` (Evolution). Decisão: fica em Node na Vercel, salvo motivo forte. Ver §2.a. |
+| A3 | IA com o núcleo + o pacote | **CONFLITA** (resolvido pelo Thiago) | Regra de ouro do `roadmap.md` ("roteiro fixo antes de IA"). Decisão: `instrucoes.md` por bot, IA opcional e desligada. Ver §2.b. |
 | A4 | Dados por cliente | **FEITO** | Prefixo `t:<slug>:` obrigatório em `lib/store.js` (`criarStore`). Testes: `clientes.test.mjs` "isolamento: o mesmo contato em dois clientes tem sessões, pedidos, numeração e painéis separados"; `conversas.test.mjs` "isolamento: cliente A não vê nem age na conversa do cliente B". |
 | A5 | MVP com WhatsApp + planilha ou painel simples; depois painel por cliente | **FEITO** | O painel por cliente já existe (`api/painel.js`, `/painel/<slug>`, `/painel/<slug>/conversas`). Planilha não é necessária; exportar CSV seria 0,5 d se o Thiago quiser. |
 
@@ -74,21 +78,21 @@ automático; não inclui a parte manual da Meta) · **CONFLITA** (com qual regra
 | # | Item | Situação | Prova ou motivo |
 |---|---|---|---|
 | M1 | Núcleo no WhatsApp | **FEITO** (código) | `api/webhook.js`; testes `webhook.test.mjs` (25). Falta só a parte manual do Thiago na Meta (`passo-a-passo-thiago.md`, fase 1). |
-| M2 | Pacote de gás e água | **FEITO** como configuração | `clientes/distribuidora-teste/config.js`. Vira o pacote `gas-agua@1` na F1 sem mudar o comportamento. |
+| M2 | Pacote de gás e água | **FEITO** como configuração | `clientes/distribuidora-teste/config.js`. Vira o primeiro `instrucoes.md` sem mudar o comportamento (teste de referência antes da troca). |
 | M3 | Triagem, coleta, confirmação e repasse | **FEITO** | Ver N3–N5; triagem declarativa é P4. |
 | M4 | Registro dos pedidos | **FEITO** | `store.novoPedido`, painel do dia. Testes: `painel.test.mjs` (12). |
-| M5 | 2º ecossistema de teste sem refazer o bot | **FALTA** · 10,5–13,5 d (F0–F5) | Plano em `ecossistemas.md` §8. Critério: o 2º pacote roda com os mesmos testes do núcleo. |
+| M5 | 2º ecossistema de teste sem refazer o bot | **FALTA** · adiado (2º ramo para depois, a escolher) | O motor lendo `instrucoes.md` (P1–P8) é estimado em ~8–11 d [a refazer pelo `dev-bots` com o formato]. Critério quando vier: o 2º bot roda com os mesmos testes do núcleo. |
 
 ### 1.7 Depois do MVP
 
 | # | Item | Situação | Prova ou motivo |
 |---|---|---|---|
-| D1 | Biblioteca de pacotes | **FALTA** · sai da F1; depois 0,5–1 d por pacote novo | Pasta `pacotes/<segmento>/`. |
+| D1 | Biblioteca de pacotes | **FALTA** · 0,5–1 d por bot novo, depois do motor ler `instrucoes.md` | Um `bots/<bot>/instrucoes.md` por bot. |
 | D2 | Cliente novo em minutos | **FEITO** (a parte do código) | `npm run novo-cliente` (`scripts/novo-cliente.mjs`; teste `novo-cliente.test.mjs`). O número na Meta, o nome de exibição e as variáveis levam de horas a dias e dependem do Thiago e da Meta (`clientes.md` §2–3). |
 | D3 | Catálogo com botões, Pix e rastreio | **FALTA** · 3–5 d (só o Pix dinâmico, mais PSP contratado) | Botões e lista: feitos (teste "lista com 10+ produtos: no máximo 10 linhas e 'Falar com atendente' sempre presente"). Rastreio: "Saiu para entrega"/"Entregue" avisam o cliente e "cadê meu pedido" responde (testes em `painel.test.mjs` e "BUG-13"). Falta Pix com cobrança (opção B de `integracoes.md` §2), que exige PSP pago, com aprovação do Thiago (regra 4). |
 | D4 | Recompra e lembrete | **FALTA** · 2–3 d, mais modelo aprovado e custo | Fora da janela de 24 h só vale modelo (template) aprovado; recompra é promoção, ou seja, **marketing** (R$ 0,3217 por mensagem, ~9× a utility) e exige opt-in (`integracoes.md` §1.2–1.3, `custos.md` §2, `seguranca.md` §5). |
 | D5 | Relatórios por cliente | **FALTA** · 1,5–2 d | O painel mostra os pedidos e o total do dia; não há relatório do mês nem funil. Depende das métricas da §3. |
-| D6 | Painel multi-cliente | **FEITO** (por cliente) | Cada cliente tem o seu painel com senha própria (teste "N-12: dois clientes com a mesma variável de senha... recusados"). Painel consolidado da Bravo (só números agregados, sem dado pessoal) seria 2 d; não recomendo antes do 3º cliente. |
+| D6 | Painel multi-cliente | **FEITO** (por cliente) | Cada cliente tem o seu painel com senha própria (teste "N-12: dois clientes com a mesma variável de senha... recusados"). O Thiago decidiu por um **painel admin tipo CRM**: escopo e esforço a especificar; precisa manter a separação por cliente (regra 3), login por pessoa e registro de quem viu o quê. |
 
 ### 1.8 Métricas
 
@@ -98,7 +102,7 @@ automático; não inclui a parte manual da Meta) · **CONFLITA** (com qual regra
 | X2 | % de conversas que viram pedido | **FALTA** · 0,5 d | Ver §3. |
 | X3 | % de pedidos que chegam completos | **FALTA** · 0,5 d | Ver §3. |
 | X4 | Tempo do vendedor por pedido | **FALTA** · 1 d | Ver §3. |
-| X5 | Tempo para treinar um ecossistema (meta: horas) | **FALTA** · 0 d de código | É medida de processo: anotar início e fim no diário (`ecossistemas.md` §7). |
+| X5 | Tempo para treinar um ecossistema (meta: horas) | **FALTA** · 0 d de código | É medida de processo: anotar no diário o início (instruções recebidas) e o fim (OK do Thiago) de cada bot. |
 
 ### 1.9 Contagem
 
@@ -115,9 +119,9 @@ automático; não inclui a parte manual da Meta) · **CONFLITA** (com qual regra
 | **Total** | **42** | **18** | **18** | **6** |
 
 Os "próximos passos" da visão (aprovar → arquitetura e pacote → núcleo + piloto → teste com o vendedor → 2º
-ecossistema → produto) cabem no `roadmap.md` atual: o passo 2 é `ecossistemas.md`; o passo 3 é a v0 (código pronto,
-falta a parte da Meta); o passo 4 é a v1 (bloqueada também pela decisão 0, GLP × política da Meta); o passo 5 é a F4
-de `ecossistemas.md`; o passo 6 é a v2.
+ecossistema → produto) cabem no `roadmap.md` atual: o passo 2 passa a ser o formato do `instrucoes.md` (a cargo do `dev-bots`); o passo 3 é a v0 (código
+pronto, falta a parte da Meta); o passo 4 é a v1 (bloqueada também pela decisão 0, GLP × política da Meta); o passo 5
+ficou para depois; o passo 6 é a v2.
 
 ---
 
@@ -131,7 +135,7 @@ o que roda deixa de ser o que está versionado e testado.
 
 | Opção | Prós | Contras | Custo |
 |---|---|---|---|
-| **Motor atual (Node na Vercel)** | Já existe e é testado (140 testes, isolamento entre clientes, LGPD, idempotência, fila de falhas); tudo no repositório (regra 7); um deploy para vários clientes; nenhuma credencial fora da Vercel | Mudar fluxo exige código (é o que o pacote declarativo resolve); depende da equipe de dev | Vercel Pro US$ 20/mês em produção (`custos.md` §2); no teste, US$ 0 |
+| **Motor atual (Node na Vercel)** | Já existe e é testado (140 testes, isolamento entre clientes, LGPD, idempotência, fila de falhas); tudo no repositório (regra 7); um deploy para vários clientes; nenhuma credencial fora da Vercel | Mudar fluxo exige código (é o que o `instrucoes.md` por bot resolve); depende da equipe de dev | Vercel Pro US$ 20/mês em produção (`custos.md` §2); no teste, US$ 0 |
 | n8n (hospedado pela Bravo) | Editor visual; muitos conectores (planilha, e-mail) | Fluxo fica no banco do n8n, não no repositório (quebra a regra 7; exportar JSON ajuda, mas o editor vira a fonte de fato); refazer do zero o que já existe (assinatura, deduplicação, isolamento, apagar dados); mais um servidor e mais um lugar com o token da Meta; licença para uso comercial a conferir | servidor + manutenção [A CONFIRMAR]; licença [A CONFIRMAR] |
 | n8n Cloud / Make | Sem servidor para manter | Tudo da linha acima, mais: dados do consumidor final passam por mais um operador (LGPD, `seguranca.md` §4.7), cobrança por execução que cresce com cada mensagem | [A CONFIRMAR] (nenhum preço consultado em fonte oficial) |
 | Typebot | Bom construtor de conversa com botões | Mesma questão da fonte; integração com a Cloud API e o modelo multi-cliente teriam de ser refeitos e testados | [A CONFIRMAR] |
@@ -146,36 +150,31 @@ Termos do WhatsApp]; se for o número do cliente, ele perde o canal de vendas; (
 de entrega e de modelos; (3) quebra sem aviso quando o WhatsApp muda; (4) contraria o `CLAUDE.md`. Se a Evolution for
 usada no modo que conecta à própria Cloud API, ela vira só um intermediário a mais, sem ganho sobre o motor atual.
 
-**Recomendação:** manter o motor em Node na Vercel e o repositório como fonte. Descartar Evolution API. O que a visão
-quer do n8n ("treinar sem programar") vem do **pacote declarativo** (`ecossistemas.md`): a mudança de fluxo vira
-dados revisados e testados no repositório. Se um cliente quiser mandar o pedido para planilha ou ERP, o motor envia um
-webhook de saída (campo `destinoPedidos.webhookEnv`, já previsto em `arquitetura.md` §4.2); ali uma ferramenta
-externa pode entrar, como **destino**, nunca como o bot. Fica para depois: avaliar n8n só se surgir integração que não
-valha a pena escrever em código.
+**Decisão do Thiago (2026-12-06):** posição de partida em **Node na Vercel**; só troca com motivo forte. Análise
+curta de viabilidade registrada em `decisoes.md` (entrada "Node × n8n"). Evolution API fica descartada pelo risco
+acima. Se um cliente quiser mandar o pedido para planilha ou ERP, o motor envia um webhook de saída (campo
+`destinoPedidos.webhookEnv`, previsto em `arquitetura.md` §4.2); ali uma ferramenta externa pode entrar como
+**destino**, nunca como o bot.
 
 ### b. "Treinamento" por agente de IA × roteiro fixo com IA opcional
 
-**Confirmo o conflito, mas é conciliável.** A visão fala em "IA com o núcleo + o pacote" e em "treinar" cada
-ecossistema. O `roadmap.md` diz "roteiro fixo antes de IA" (v3 = IA só para entender texto livre, desligada por
-padrão) e `integracoes.md` §3.1 fixa: a IA traduz, o roteiro decide.
+**Conflito confirmado e resolvido pelo Thiago (2026-12-06):** cada bot terá um arquivo Markdown de instruções,
+`bots/<bot>/instrucoes.md`, **usado de fato pelo motor**; a IA é opcional e fica **desligada**. Isso fica dentro do
+`roadmap.md` ("roteiro fixo antes de IA") e de `integracoes.md` §3.1 (a IA traduz, o roteiro decide). O formato do
+arquivo será especificado pelo `dev-bots` junto com a implementação.
 
-Como conciliar:
-1. **"Treinar" = preencher o pacote**, não treinar modelo. O pacote (`ecossistemas.md`) declara catálogo, perguntas
-   em ordem, dados obrigatórios, repasse e textos. É revisável, testável e versionado; "treinar em horas" passa a ser
-   meta realista (passo a passo em `ecossistemas.md` §7).
-2. **A IA usa o mesmo pacote.** Quando ligada para o cliente (`ia: { ligada: false }` por padrão), o motor monta o
-   prompt a partir do pacote (ids do catálogo, variações, campos da etapa) e pede à IA só um JSON (`{itens:[{id,
-   variacao, opcoes, qtd}], endereco?, pagamento?}`), validado contra o catálogo. Nada de treino separado.
-3. **O roteiro decide sempre:** preço, total, dado que falta, confirmação com resumo e gravação continuam no código; a
-   IA nunca responde ao cliente nem cria pedido. Falhou, demorou ou veio inválido → segue o roteiro com botões.
-4. **LGPD:** à IA vai só o texto da mensagem e o catálogo; nada de nome ou telefone.
-5. **Custo** (`custos.md` §2, Haiku 5.5, fonte Anthropic consultada em 2026-12-01): ≈ US$ 0,0003 por mensagem
-   interpretada; ≈ US$ 0,81/mês com 30 pedidos/dia e 3 chamadas por pedido; compra mínima de US$ 5 em créditos. Só
-   com aprovação do Thiago (regra 4).
-6. **Ordem:** MVP sem IA (pacote + 2º ecossistema); IA na v3, com conjunto de frases de teste e meta de acerto.
-
-Para advocacia (se um dia vier), a IA teria risco maior (parecer jurídico, dado sensível): nesse pacote ela ficaria
-desligada.
+O que a equipe deve garantir no `instrucoes.md` (pontos para o `dev-bots` considerar, não especificação):
+1. **Estrutura fixa e validada no carregamento**: com a IA desligada, o motor precisa ler o MD de forma determinística
+   (seções e listas com formato definido); arquivo fora do formato = bot fora do ar no teste, nunca em produção.
+2. **Só dados e textos**: nada de token, senha, chave Pix ou telefone (regra 1); só nomes de variáveis da Vercel.
+3. **No repositório**, com teste automático (regra 7): mudar o MD passa pelo `npm test` e, se o bot for de cliente
+   ativo, pelo OK do Thiago (regra 2).
+4. **Coleta mínima** (regra 3): o loader recusa pedir CPF, documento, dado de saúde etc.
+5. **Compatibilidade**: o primeiro `instrucoes.md` (gás e água) deve reproduzir o roteiro de hoje; teste de
+   referência gravado antes da troca e os 140 testes verdes depois.
+6. **IA, quando um dia for ligada** (v3, por cliente): o mesmo `instrucoes.md` vira a base do prompt; a IA só devolve
+   JSON validado contra o catálogo, nunca responde ao cliente nem cria pedido. Custo em `custos.md` §2 (Haiku 5.5:
+   ≈ US$ 0,0003 por mensagem interpretada; compra mínima de US$ 5), só com aprovação do Thiago (regra 4).
 
 ### c. Coexistência (mesmo número no app e no bot)
 
@@ -227,16 +226,11 @@ o pacote teria de respeitar:
   direito escolhida em lista; repasse a humano cedo; retenção curta.
 - **Sigilo profissional** (Lei 8.906/94): Bravo, Meta e Vercel tocariam o conteúdo; só o Caio decide se é aceitável.
 
-**2º ecossistema de teste do MVP: recomendo pizzaria.** Motivos:
-1. Dados iguais aos da regra 3 (nome, telefone, endereço, pedido): nenhum dado sensível, nenhum conselho de classe.
-2. Exercita exatamente o que o motor precisa generalizar: variações (tamanho), opções múltiplas (sabores, meia a meia),
-   adicionais (borda), entrega **ou** retirada (etapa condicional), texto livre opcional (observações) e repasse a
-   outro destino (cozinha).
-3. Pode ser 100% fictícia (número de teste da Meta, celulares cadastrados; regra 2), sem depender de terceiros.
-4. Se o pacote da pizzaria passar nos mesmos testes do núcleo que o de gás, o "treinar sem refazer o bot" está provado.
-
-Advocacia, mesmo genérica, não prova nada a mais para o MVP e cria risco de ser confundida com o projeto do Caio.
-Fica para quando o Caio decidir (v4).
+**2º ramo:** o Thiago decidiu que fica **para depois, a escolher**. Quando for escolhido, a equipe sugere estes
+critérios: dados só do tipo da regra 3 (nome, telefone, endereço, pedido), sem dado sensível nem conselho de classe;
+algo que exercite o que o gás não tem (variações, opções múltiplas, entrega ou retirada, observações, repasse a outro
+destino); 100% fictício no número de teste (regra 2). Advocacia, mesmo genérica, não atende ao primeiro critério e
+pode ser confundida com o projeto do Caio: fica para quando o Caio decidir (v4).
 
 ### e. Muse / Claude-Inbox
 
@@ -273,7 +267,7 @@ contadores do dia `aviso_falhou`, `envio_falhou`, `msg_falhou`, `equipe_vazia` (
 | % de conversas que viram pedido | Não (há a lista de conversas, mas não um contador por dia) | Contadores do dia `conversa_iniciada` (sessão nova) e `pedido_confirmado`; também `chegou:<etapa>` para o funil de abandono (`arquitetura.md` §9.2) | 0,5 d |
 | % de pedidos que chegam completos | Por construção, 100% saem com os dados obrigatórios (`pendencia()`, teste "BUG-01"); não se mede o que a equipe acha | Botão no painel "precisei ligar/corrigir" (marca no pedido) e contador `corrigir_usado` | 0,5 d |
 | Tempo do vendedor por pedido | Não (o status guarda só a última hora) | `historico: [{status, em}]` no pedido (novo → saiu → entregue); `assumidoEm`/`devolvidoEm` gravados num contador de duração ao devolver a conversa | 1 d |
-| Tempo para treinar um ecossistema | Não é dado do bot | Anotar no diário: início (ficha recebida) e fim (OK do Thiago), por pacote | 0 d |
+| Tempo para treinar um ecossistema | Não é dado do bot | Anotar no diário: início (instruções recebidas) e fim (OK do Thiago), por bot | 0 d |
 
 Os contadores entram no bloco "Hoje" do painel do cliente e depois no relatório (D5). Custo no Upstash: +1 a 3 comandos
 por conversa ou pedido, dentro da folga calculada em `clientes.md` §5.
@@ -282,15 +276,13 @@ por conversa ou pedido, dentro da folga calculada em `clientes.md` §5.
 
 ## 4. Decisões do Thiago
 
-1. Aprovar a visão **com os ajustes desta análise** (motor atual em Node na Vercel, repositório como fonte, pacote
-   declarativo no lugar de n8n).
-2. Descartar Evolution API (não é a API oficial da Meta; risco de bloqueio do número).
-3. Coexistência: manter o chip novo dedicado; não buscar Tech Provider agora.
-4. 2º ecossistema de teste: pizzaria fictícia.
-5. Advocacia: fora do MVP, nem como pacote genérico; só com decisão do Caio e da frente Plataforma (regra 6).
-6. IA: desligada no MVP; os US$ 5 de crédito mínimo só na v3.
-7. Muse/Claude-Inbox: dizer o que é; até lá, a entrada segue Thiago → master → esta sessão, sem token.
-8. Aprovar o plano F0–F5 de `ecossistemas.md` (≈ 10,5–13,5 dias de dev), sem mudança visível para a distribuidora-teste.
-9. Aprovar o registro das métricas da §3 (só horários e contadores, sem dado pessoal, 90 dias).
-10. Meia a meia: preço pelo sabor mais caro (proposta) ou pela média.
-11. Lembrete: a decisão 0 (GLP × política da Meta) continua bloqueando a produção do gás.
+Já tomadas em 2026-12-06 (via gerente): Node na Vercel salvo motivo forte; `instrucoes.md` por bot com IA desligada;
+painel admin tipo CRM; 2º ramo para depois. Ainda em aberto:
+
+1. Descartar Evolution API (não é a API oficial da Meta; risco de bloqueio do número).
+2. Coexistência: manter o chip novo dedicado; não buscar Tech Provider agora.
+3. Advocacia: fora do MVP, nem como pacote genérico; só com decisão do Caio e da frente Plataforma (regra 6).
+4. Muse/Claude-Inbox: dizer o que é; até lá, a entrada segue Thiago → master → esta sessão, sem token.
+5. Painel admin tipo CRM: quem acessa (Bravo, cliente ou ambos) e o que mostra, mantendo a separação por cliente.
+6. Aprovar o registro das métricas da §3 (só horários e contadores, sem dado pessoal, 90 dias).
+7. Lembrete: a decisão 0 (GLP × política da Meta) continua bloqueando a produção do gás.
