@@ -21,7 +21,10 @@ bot novo: `docs/instrucoes-bot.md`.
   ativação das etapas, dados obrigatórios, validações, gatilhos de repasse. Etapas: as do ramo de pedidos + genéricas
   `pergunta` e `escolha`. `lib/textos.js`: textos padrão do motor.
 - `lib/ia.js`: IA opcional, **desligada** (só com `IA_ATIVA=1`, `ANTHROPIC_API_KEY` e `ia.ativa` na config).
-- `lib/registro.js`: `listarBots()` e `listarClientes()` para a futura tela de admin (variáveis só como sim/não).
+- `api/admin.js`: painel admin da Bravo (`/admin`, senha `ADMIN_SENHA`): visão geral, bots, clientes (só agregados),
+  checklist de integração por cliente e gerador de config. Lógica sem HTTP em `lib/admin.js`. Seção "Painel admin" abaixo.
+- `api/saude.js`: `GET /api/saude` pública, sem dados: `{ok, versao, commit}` para conferir o deploy (`lib/versao.js`).
+- `lib/registro.js`: `listarBots()` e `listarClientes()` usadas pelo admin (variáveis só como sim/não).
 - `lib/clientes.js`: carrega e valida as configs, acha o cliente, lê as variáveis pelo nome. `lib/horario.js`: aberto/fechado.
 - `lib/store.js`: Redis (Upstash) com prefixo `t:<slug>:` em todas as chaves; memória só no teste local (na Vercel, sem
   Redis, tudo para com 503 "banco não configurado"). Também guarda o histórico das conversas e a fila de falhas.
@@ -45,6 +48,7 @@ Gerais (valem para todos os clientes):
 | `APP_SECRET` | **sim** | Chave secreta do app da Meta (Configurações › Básico). Confere a assinatura `X-Hub-Signature-256`. **Sem ela o webhook recusa todo POST (503)**; com ela, assinatura ausente ou inválida = 401. |
 | `WHATSAPP_API_VERSION` | não | Versão da Graph API (ex.: `v26.0`). Padrão no código: `v25.0` (`docs/integracoes.md` §1.8). |
 | `IA_ATIVA` / `ANTHROPIC_API_KEY` | não | IA opcional (`docs/instrucoes-bot.md` §5). Sem as duas (e sem `ia: { ativa: true }` no cliente) nada muda. Custo a aprovar pelo Thiago. `IA_TIMEOUT_MS` opcional (padrão 2500). |
+| `ADMIN_SENHA` | para usar o `/admin` | Senha do painel admin da Bravo, **20+ caracteres** (na Vercel, menor que isso = 503 "senha fraca" só para quem acerta). Sem ela o `/admin` responde 401 para tudo. Só a Bravo conhece; nunca a dos clientes. |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | sim em produção | Upstash Redis (também aceita `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`). Sem elas o bot usa memória, que se perde a cada execução: **só serve para teste local**. |
 
 Por cliente (`<SLUG>` = slug em maiúsculas com `_`, ex.: `PIZZARIA_CENTRO`; os nomes ficam em `env` da config):
@@ -135,6 +139,43 @@ Para a equipe acompanhar as conversas e, quando preciso, atender pelo mesmo núm
   apaga histórico, índice, não lidas e status. `conversas: false` na config desliga tudo.
 - Custo no Redis: estimativa em `docs/clientes.md` ("Dashboard de conversas").
 
+## Painel admin (`/admin`)
+
+Tela da Bravo para acompanhar todos os clientes e integrar um novo sem abrir o código. Funciona no celular, sem
+bibliotecas. Senha: variável `ADMIN_SENHA` (o "usuário" da janela de senha é ignorado).
+
+| Endereço | O que mostra |
+|---|---|
+| `/admin` | contadores (bots carregados/com erro; clientes em teste, produção e inativos), o que falta na configuração geral (`WHATSAPP_TOKEN`, `APP_SECRET`, `VERIFY_TOKEN`, Redis, `ADMIN_SENHA` 20+) e alertas por cliente: variável faltando, senha do painel fraca, equipe vazia, avisos que falharam hoje, mensagens com erro na fila, config inválida |
+| `/admin/bots` | cada bot: nome, id, ramo, versão, status, etapas e clientes que o usam. MD inválido aparece com o erro de carga (escapado e cortado em 300 caracteres) |
+| `/admin/clientes` | cada cliente: nome, slug, bot, situação, número configurado (sim/não, nunca o valor), pedidos de hoje e dos últimos 7 dias (quantidade e total, sem cancelados, pelo dia da entrega), conversas ativas (24 h), "precisa de atendente", hora da última mensagem recebida; atalhos para o checklist, `/painel/<slug>` e `/painel/<slug>/conversas` |
+| `/admin/clientes/<slug>` | checklist de integração ✅/❌ (config, bot e status compatível, variáveis do cliente e gerais, senha 20+, webhook já recebeu mensagem deste número e quando, modelo de aviso, horário, aviso de privacidade N-7, ativo, status) com a instrução de cada pendência (onde fazer e o NOME exato da variável) e o link do webhook para copiar |
+| `/admin/novo-cliente` | formulário (nome, slug sugerido, bot válido, dias e horário, taxa, pagamentos, área) que **gera** o `clientes/<slug>/config.js` (copiar ou baixar), as 2 linhas do `clientes/index.js`, os nomes das variáveis a criar e o comando equivalente `npm run novo-cliente`. Não grava nada no servidor |
+
+**Por que Basic auth (e não cookie de sessão).** É o mesmo esquema dos painéis dos clientes, já testado (comparação em
+tempo constante, limite de tentativas, CSRF): não há token de sessão para guardar, assinar, expirar ou roubar, nem tela de
+login própria para manter, e não depende do banco (o admin abre mesmo sem Redis, para mostrar o que falta configurar). A
+senha vai em cada pedido, sempre por HTTPS (a Vercel só serve HTTPS). O realm é outro (`Admin Bravo`), então o navegador
+guarda a senha do admin separada da dos painéis. Limites aceitos: não há "sair" (fechar o navegador ou a aba anônima
+encerra) e não há expiração por tempo; se isso incomodar, trocar por cookie assinado (HMAC derivado da `ADMIN_SENHA`,
+HttpOnly, Secure, SameSite=Strict, 8 h) é uma mudança só em `entrar()` de `api/admin.js`.
+
+Regras de acesso: sem `ADMIN_SENHA` = 401 para tudo, igual a senha errada (nenhuma dica de que falta configurar); 10 senhas
+erradas em 15 min por IP = 429 (chave global `adm:rl:<hash do IP>` no Redis, sem dado de cliente; sem banco, o limite fica
+na memória da instância); na Vercel, `ADMIN_SENHA` com menos de 20 caracteres = 503 "senha fraca" só para quem acerta.
+Todo POST exige token CSRF (HMAC da `ADMIN_SENHA`) e mesma origem. Cabeçalhos de segurança e CSP com nonce em toda resposta
+(`script-src` e `style-src` só com o nonce; o único script, a sugestão de slug, só mexe em `value`).
+
+**Isolamento (decisão).** O admin vê só agregados por cliente (contagens, totais em R$, horas) lidos pelas funções do store
+do próprio cliente (`resumoAdmin()`, `ultimoWebhook()`, prefixo `t:<slug>:`); nenhuma chave é montada fora do store. Nome,
+telefone, endereço de pedido e texto de conversa nunca aparecem no admin (testado). Os atalhos para `/painel/<slug>` e
+`/conversas` pedem a senha do próprio cliente: a senha do admin não abre dados detalhados. Sem banco configurado, o admin
+mostra o que vem do repositório e das variáveis (bots, clientes, sim/não) e "banco não configurado" nos números.
+
+**Carimbo do webhook.** Cada mensagem recebida grava `t:<slug>:ult_webhook` (só a hora; no máximo 1 gravação por minuto
+por instância; falha só vira log). É o "webhook já recebeu mensagem deste número" do checklist e a "última mensagem" da
+lista de clientes.
+
 ## Como rodar os testes
 
 Precisa de Node 22 ou mais novo (`engines` no `package.json`; a Vercel usa a versão mais nova disponível que atenda,
@@ -150,7 +191,9 @@ variáveis fictícias, Redis em memória, `fetch` para a Meta interceptado e rel
 entre dois clientes. `test/redis-real.test.mjs` roda o store e o webhook contra um `redis-server` local de verdade (por uma
 ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instalado ele é pulado. Bots em Markdown: `test/instrucoes.test.mjs` (parser, bots do repositório, distribuidora vinda do MD, sobrescrita
 pela config, novo-bot), `test/ramo-generico.test.mjs` (2º ramo só com etapas genéricas, ponta a ponta), `test/ia.test.mjs`
-(IA desligada e ligada com `fetch` simulado; nenhuma chamada real) e `test/registro.test.mjs` (listas do admin sem valores). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
+(IA desligada e ligada com `fetch` simulado; nenhuma chamada real), `test/registro.test.mjs` (listas do admin sem valores) e
+`test/admin.test.mjs` (login, limite, CSRF, nenhum valor de variável nas telas, checklist, isolamento, escape, gerador
+aceito pelo loader, carimbo do webhook e `/api/saude`). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
 
 ## Publicar
 
@@ -164,5 +207,7 @@ Os MD dos bots entram nas funções por `functions › includeFiles` do `vercel.
 "banco não configurado"; com senha de menos de 20 caracteres: 503 "senha do painel fraca"); `/painel/nao-existe` e
 `/painel/<slug inativo>` = o mesmo 401; cabeçalhos `X-Frame-Options: DENY`, `Content-Security-Policy` com
 `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` presentes;
+`/admin`, `/admin/bots`, `/admin/clientes`, `/admin/clientes/<slug>` e `/admin/novo-cliente` sem senha = 401 (sem
+`ADMIN_SENHA` configurada, o mesmo 401, sem dica); `/api/saude` = 200 com `{ok, versao, commit}` e nenhum nome de cliente;
 `/lib/fluxo.js`, `/clientes/index.js`, `/ramos/gas-agua/instrucoes.md` e `/ramos/` = 404. Se a pasta `ramos/` não for empacotada, a
 função nem carrega (o `GET /api/webhook` daria 500 em vez de 403): o 403 confirma que os bots foram lidos.

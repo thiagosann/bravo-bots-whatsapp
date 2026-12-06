@@ -104,6 +104,7 @@ Regra geral: todos ficam só nas variáveis de ambiente da Vercel (projeto do cl
 | `DISTRIBUIDORA_WA` | Número(s) que recebem os avisos de pedido | Média (dado pessoal do dono, e define quem é ignorado pelo bot) | Thiago | Quando o número mudar | Alterar; se alguém usar esse número para se passar pela distribuidora, o bot o ignora, então trocar |
 | `PIX_CHAVE` | Chave Pix mostrada ao cliente ao pagar [confirmar uso no catálogo; aparece em `lib/catalogo.js` ou como variável] | Média (pública por natureza, mas é dado do cliente da Bravo) | Thiago | Quando a distribuidora trocar a chave | Trocar a chave junto ao banco; atualizar a variável |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` (ou `UPSTASH_REDIS_REST_URL` / `_TOKEN`) | Acesso total de leitura e escrita ao Redis com todos os dados pessoais | Crítica | Thiago (Vercel, Upstash) | Rotacionar token no Upstash a cada 90 dias ou se vazar | Rotacionar no Upstash, atualizar na Vercel, reimplantar; avaliar notificação de incidente (4.7) |
+| `ADMIN_SENHA` | Acesso ao painel admin da Bravo (`/admin`): agregados de vendas de todos os clientes e checklist | Alta (dado comercial de todos os clientes; não dá acesso a dados pessoais) | Só a Bravo (Thiago e sócio) | 20+ caracteres aleatórios; trocar a cada 90 dias e na saída de alguém | Trocar na Vercel e publicar; nenhum painel de cliente é afetado |
 | `WHATSAPP_API_VERSION` | Versão da Graph API | Nenhuma | Thiago | Atualizar ao fim do suporte da versão [A CONFIRMAR em developers.facebook.com] | n/a |
 
 Boas práticas:
@@ -131,6 +132,33 @@ Autenticação, limite e CSRF estão corretos. O que falta é defesa em profundi
 
 ### 3.4 Dedução de custo/abuso (N-3)
 Cada mensagem recebida gera pelo menos uma mensagem enviada. Hoje a janela de 24 h aberta pelo cliente torna a resposta de serviço, mas preço e limite são [A CONFIRMAR em developers.facebook.com/docs/whatsapp/pricing]. Um limite por contato protege custo, Redis e a equipe.
+
+### 3.5 Painel admin (`/admin`) — modelo de acesso
+- **Quem acessa**: só a Bravo, com a senha `ADMIN_SENHA` (variável da Vercel, 20+ caracteres; colada pelo Thiago). É
+  separada das senhas dos clientes e não abre os painéis deles.
+- **Autenticação**: Basic auth (o mesmo esquema dos painéis, realm próprio "Admin Bravo"), comparação em tempo constante.
+  Sem `ADMIN_SENHA` = 401 para tudo, igual a senha errada (nenhuma dica). Na Vercel, senha com menos de 20 caracteres = 503
+  "senha fraca" só para quem acerta. 10 erros em 15 min por IP = 429; a chave é global (`adm:rl:<hash do IP>`, sem IP em claro
+  e sem dado de cliente); sem banco, o limite fica na memória da instância (mais fraco: cada instância conta o seu).
+  Sem "sair" e sem expiração (limite do Basic auth; trocar por cookie assinado se precisar, ver o LEIA).
+- **CSRF**: todo POST exige token (HMAC da `ADMIN_SENHA`) e mesma origem (Origin/Referer; `Sec-Fetch-Site: cross-site` = 403).
+  O único POST (gerar config) não grava nada no servidor.
+- **Cabeçalhos**: CSP com nonce por resposta (`default-src 'none'`, script e style só com o nonce, `frame-ancestors 'none'`),
+  `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `no-store`, `noindex`. Todo texto vindo de
+  config/MD (nome do cliente, do bot, erro de carga) é escapado; o script não usa innerHTML.
+- **O que o admin VÊ**: bots (nome, id, ramo, versão, status, erro de carga), clientes (nome, slug, bot, situação), se cada
+  variável existe (sim/não) e o tamanho mínimo da senha (ok/fraca), os **nomes** das variáveis, e por cliente só agregados:
+  quantidade e total de pedidos de hoje e de 7 dias, conversas ativas, "precisa de atendente", contadores de falha do dia,
+  tamanho da fila de falhas e horas (última mensagem, último webhook).
+- **O que o admin NÃO vê**: valor de nenhuma variável (token, segredo, senha, chave Pix, phone_id, celulares da equipe,
+  Redis), nome, telefone, endereço ou itens de pedido, texto de conversa, conteúdo da fila de falhas. Testado em
+  `test/admin.test.mjs` (valores falsos únicos injetados e procurados em todo o HTML; dados pessoais de pedidos e conversas
+  procurados em todas as telas). Os números saem das funções do store do próprio cliente (`resumoAdmin`, prefixo `t:<slug>:`).
+- **Dados novos guardados**: `t:<slug>:ult_webhook` (hora da última mensagem recebida, 90 dias, sem dado do contato) e
+  `adm:rl:<hash>` (contador de senha errada, 15 min).
+- **Risco residual**: quem tem a `ADMIN_SENHA` sabe quantos pedidos e quanto cada cliente vendeu (dado comercial dos clientes
+  da Bravo): tratar a senha como crítica, rotacionar a cada 90 dias e na saída de alguém. `/api/saude` é pública e só diz
+  versão e commit.
 
 ## 4. LGPD (Lei 13.709/2018)
 

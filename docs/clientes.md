@@ -15,6 +15,23 @@
   `test/clientes.test.mjs`). Para cliente que exigir isolamento total (e para o escritório Caio Medeiros), usar
   deploy próprio (`arquitetura.md` §4.5 e §4.6).
 
+## 0.1 Fluxo de integração pelo painel admin (`/admin`, senha `ADMIN_SENHA`)
+O admin não grava nada: o repositório continua sendo a fonte única (regra 7). Ele gera o arquivo e mostra o que falta.
+1. **`/admin/novo-cliente`**: preencher nome, slug (sugerido pelo nome), bot (só os válidos aparecem), dias e horário, taxa,
+   pagamentos e área. "Gerar config" mostra o `clientes/<slug>/config.js`, as 2 linhas para o `clientes/index.js`, os
+   **nomes** das variáveis a criar e o comando equivalente (`npm run novo-cliente -- <slug> --bot <id> "Nome"`, que cria o
+   arquivo e registra no índice de uma vez). "Baixar config.js" baixa o arquivo. O cliente nasce `ativo: false`, `status: "teste"`.
+2. **Repositório**: colocar o arquivo em `clientes/<slug>/config.js` (ou rodar o comando), registrar no índice, trocar os
+   produtos de exemplo e preencher `privacidade`; `npm test` verde; commit; publicar.
+3. **Vercel** (só o Thiago cola os valores): criar as variáveis com os nomes que o admin mostrou; publicar de novo.
+4. **`/admin/clientes/<slug>`** (checklist): cada ❌ diz o que fazer e onde (Vercel › Settings › Environment Variables com o
+   nome exato; Meta › WhatsApp › Configuration com o link do webhook para copiar; modelo de aviso; horário; privacidade).
+   O item "Webhook já recebeu mensagem deste número" vira ✅ com a hora quando chega o primeiro "oi" do celular de teste.
+5. **Ativar**: com tudo ✅ e o OK do Thiago, `ativo: true` no config, commit e publicar. Depois, acompanhar em `/admin`
+   (alertas) e `/admin/clientes` (pedidos do dia e da semana, conversas, "precisa de atendente").
+O admin mostra só números por cliente; pedidos e conversas ficam no `/painel/<slug>`, com a senha do cliente.
+As seções abaixo detalham cada passo.
+
 ## 1. Escolher (ou treinar) o bot
 Bots disponíveis: as pastas de `bots/distribuidora/ramos/` (hoje: `gas-agua`, status `teste`). Ramo novo:
 `npm run novo-bot -- <id> --ramo "<ramo>"` e seguir `instrucoes-bot.md` §4.
@@ -91,6 +108,7 @@ Atualize o status no painel quando o pedido sair para entrega.
    (preço em `custos.md`, [A CONFIRMAR] o valor vigente).
 
 ## 4. Testar
+0. `/admin/clientes/<slug>`: nenhum ❌ além dos que dependem do teste no ar (webhook) e de decisões pendentes.
 1. `npm test` verde.
 2. Publicar (só arquivos de runtime, ver `bots/distribuidora/LEIA.md`).
 3. Conferir: `/painel/<slug>` pede senha (401) e abre com a senha do cliente; a senha de outro cliente não abre. Se aparecer

@@ -2,7 +2,7 @@
 // Sem as variáveis do Redis usa memória, SÓ fora da Vercel (teste local). Na Vercel (VERCEL=1 ou
 // VERCEL_ENV=production) sem Redis, todo comando lança erro `redis_ausente` (N-1 de docs/seguranca.md).
 import crypto from "node:crypto";
-import { hojeISO, relogio } from "./tempo.js";
+import { hojeISO, relogio, somaDias } from "./tempo.js";
 
 const redisUrl = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "";
 const redisToken = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
@@ -283,7 +283,50 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     async falhasSenha(id) { return Number((await cmd("GET", k(`rl:${id}`))) || 0); },
     async registrarFalhaSenha(id, seg) { const v = await cmd("INCR", k(`rl:${id}`)); if (v === 1) await cmd("EXPIRE", k(`rl:${id}`), String(seg)); return v; },
     async limparFalhasSenha(id) { await cmd("DEL", k(`rl:${id}`)); },
+
+    // ---------- admin (só agregados: nenhum dado pessoal sai daqui) ----------
+    // Carimbo "o webhook recebeu mensagem deste número" (hora, sem nada do contato). 90 dias.
+    async carimbarWebhook() { await cmd("SET", k("ult_webhook"), String(agoraMs()), "EX", String(90 * 86400)); },
+    async ultimoWebhook() { return Number((await cmd("GET", k("ult_webhook"))) || 0) || null; },
+    // Resumo para o painel admin: pedidos de hoje e dos últimos 7 dias (contagem e total, sem cancelados, pelo dia da
+    // entrega como no painel), contadores de hoje, fila de falhas, último webhook e conversas (ativas nas últimas 24 h e
+    // "pediu atendente" sem ninguém assumir). Devolve SÓ números e horas. Custo: 1 pipeline (7 LRANGE + MGET + LLEN + GET)
+    // + 1 MGET dos pedidos + 4 da lista de conversas (se ligada).
+    async resumoAdmin({ conversas = true, dias = 7 } = {}) {
+      const hoje = st.hoje(), ds = Array.from({ length: dias }, (_, i) => somaDias(hoje, -i));
+      const CONT = ["aviso_falhou", "equipe_vazia", "msg_falhou", "envio_falhou"];
+      const r = await pipe([...ds.map(d => ["LRANGE", k(`d:${d}`), "0", "-1"]), ["MGET", ...CONT.map(x => k(`f:${hoje}:${x}`))], ["LLEN", k("falhas")], ["GET", k("ult_webhook")]]);
+      const ns = [...new Set(r.slice(0, dias).flatMap(l => l || []))];
+      const vs = ns.length ? (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || [] : [];
+      const peds = vs.map(v => { try { return v ? JSON.parse(v) : null; } catch { return null; } }).filter(p => p && p.status !== "cancelado");
+      const soma = (l) => ({ n: l.length, total: Math.round(l.reduce((t, p) => t + Number(p.total || 0), 0) * 100) / 100 });
+      const [cont, fila, ult] = r.slice(dias);
+      const res = {
+        pedidosHoje: soma(peds.filter(p => (p.dia || p.diaPedido) === hoje)),
+        pedidosSemana: soma(peds.filter(p => ds.includes(p.dia || p.diaPedido))),
+        contadores: Object.fromEntries(CONT.map((x, i) => [x, Number(cont?.[i] || 0)])),
+        falhasNaFila: Number(fila || 0), ultimoWebhook: Number(ult || 0) || null,
+        conversasAtivas: null, precisaAtendente: null, ultimaEntrada: null,
+      };
+      if (conversas) {
+        const l = await st.listarConversas(), desde = agoraMs() - 86400e3;
+        res.conversasAtivas = l.filter(x => x.em >= desde).length;
+        res.precisaAtendente = l.filter(x => x.sessao?.etapa === "humano" && !x.sessao.assumidoPor).length;
+        res.ultimaEntrada = Math.max(0, ...l.map(x => Number(x.meta?.entradaEm) || 0)) || null;
+      }
+      return res;
+    },
   };
   return st;
+}
+
+// Chaves globais do admin (sem dado de cliente): só o limite de tentativas de senha, por hash do IP ("adm:rl:<hash>").
+export function storeAdmin() {
+  const k = (s) => "adm:" + s;
+  return {
+    async falhasSenha(id) { return Number((await cmd("GET", k(`rl:${id}`))) || 0); },
+    async registrarFalhaSenha(id, seg) { const v = await cmd("INCR", k(`rl:${id}`)); if (v === 1) await cmd("EXPIRE", k(`rl:${id}`), String(seg)); return v; },
+    async limparFalhasSenha(id) { await cmd("DEL", k(`rl:${id}`)); },
+  };
 }
 export { hojeISO };

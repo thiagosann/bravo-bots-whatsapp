@@ -218,12 +218,23 @@ async function falhaDeMensagem(ctx, value, m, e, err) {
   } catch { return true; } // banco fora: a Meta reenvia
 }
 
+// Carimbo "o webhook recebeu mensagem deste número" (painel admin, checklist de integração): só a hora, no máximo
+// 1 gravação por minuto por instância (custo). Nunca atrapalha o atendimento.
+const carimbos = new Map();
+async function carimbar(ctx) {
+  const agora = Date.now();
+  if (carimbos.get(ctx.slug) > agora) return;
+  try { await ctx.st.carimbarWebhook(); carimbos.set(ctx.slug, agora + 60e3); }
+  catch (err) { log("carimbo_webhook_falhou", { cliente: ctx.slug, codigo: String(err?.code || err?.name || "erro") }, "aviso"); }
+}
+
 // Um `value` do webhook: descobre o cliente e processa todas as mensagens do lote, na ordem.
 // { ultimo, reenviar }: reenviar = alguma mensagem falhou e deve ser reenviada pela Meta.
 export async function processarValor(value, base = "", { reprocessar = false, ctx: ctxDado = null } = {}) {
   const cfg = ctxDado?.cfg || clientePorPhoneId(value?.metadata?.phone_number_id);
   if (!cfg) { log("cliente_desconhecido", {}, "aviso"); return { ultimo: "cliente desconhecido", reenviar: false }; }
   const ctx = ctxDado || contexto(cfg, base);
+  if (!reprocessar && value.messages?.length) await carimbar(ctx);
   for (const stt of value.statuses || []) {
     try { await tratarStatus(ctx, stt); } catch (err) { log("erro_status", { cliente: ctx.slug, erro: String(err?.code || err?.name || "erro") }, "erro"); }
   }

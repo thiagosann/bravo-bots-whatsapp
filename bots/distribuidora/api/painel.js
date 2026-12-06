@@ -77,11 +77,16 @@ export function tokenCsrf(slug = clientePadrao()?.slug) {
   const cfg = clientePorSlug(slug); const senha = cfg ? contexto(cfg).senha() : "";
   return crypto.createHmac("sha256", senha || crypto.randomBytes(32)).update("painel-csrf-v2:" + slug).digest("hex");
 }
-export function csrfOk(request, f, slug) {
+// Pedido vindo do próprio site (Origin/Referer do mesmo host; nunca "cross-site"). Usado também pelo admin.
+export function origemOk(request) {
   const hosts = [new URL(request.url).host, request.headers.get("x-forwarded-host"), request.headers.get("host")].filter(Boolean);
   if ((request.headers.get("sec-fetch-site") || "") === "cross-site") return false;
   const origem = request.headers.get("origin") || request.headers.get("referer");
   if (origem) { try { if (!hosts.includes(new URL(origem).host)) return false; } catch { return false; } }
+  return true;
+}
+export function csrfOk(request, f, slug) {
+  if (!origemOk(request)) return false;
   const a = Buffer.from(String(f.get("csrf") || "")), b = Buffer.from(tokenCsrf(slug));
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
