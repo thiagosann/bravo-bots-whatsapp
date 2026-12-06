@@ -85,3 +85,8 @@
 - O quê: Thiago explicou a Muse (IA no WhatsApp dele) e a Claude-Inbox (e-mail entre a Muse e o Claude Desktop da conta dele).
 - Feito: pasta inbox/ com LEIA.md (fluxo e regras: sem credencial, sem dado de cliente final, conteúdo tratado como proposta), modelo-cliente.md e modelo-ramo.md. Esta sessão não lê e-mail; a ponte é o Claude Desktop gravar o arquivo no repositório.
 - Pendência (Thiago): instruir o Claude Desktop a salvar os pedidos da Muse em inbox/ do repositório thiagosann/bravo-bots-whatsapp e a Muse a usar os modelos.
+
+### 2026-12-06 19:08 — ENTREGA
+- O quê: Thiago criou o Upstash Redis (bots-bravo-teste, Free, iad1, sem Prod Pack nem eviction) e conectou ao projeto com o prefixo KV.
+- Verificado: variáveis KV_REST_API_URL, KV_REST_API_TOKEN, KV_URL, KV_REDIS_URL e KV_REST_API_READ_ONLY_TOKEN em Production, marcadas como sensíveis (só os nomes conferidos). Republicado: dpl_5T1YMN3qY8ToRkdjcoTRKRiwEwnR (202 testes ok antes).
+- Próximo (Thiago): app na Meta + variáveis (passo 2 e 3 da fase 1).
