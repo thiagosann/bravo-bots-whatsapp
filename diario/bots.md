@@ -97,3 +97,8 @@
 - Republicado: dpl_DBbWaEoTdUzfSbf6smY9R7a3dngq (202 testes ok). No ar: POST sem assinatura agora dá 401 (APP_SECRET ativo); GET com token errado dá 403; painel 401.
 - Observação: o "Hello World" da Meta não chegou ao celular (nem com nem sem o 9). Hipótese: cobrança de modelo sem forma de pagamento [A CONFIRMAR]. Vou ver o motivo no status do webhook.
 - Próximo: Thiago configurar o webhook na Meta (Etapa 3).
+
+### 2026-12-06 21:04 — ERRO (resolvido)
+- O quê: num print da tela de webhook da Meta, o token de acesso (WHATSAPP_TOKEN) apareceu inteiro, colado por engano no campo "Verificar token". Não foi usado nem copiado para nenhum arquivo.
+- Ação: Thiago gerou um token novo e atualizou WHATSAPP_TOKEN (e VERIFY_TOKEN) na Vercel; republicado em dpl_BSqmsV54upgFkToYpAh6qsbKXJMQ (202 testes ok). O token exposto era temporário (~24 h).
+- Próximo: verificar o webhook com o VERIFY_TOKEN certo e assinar "messages".
