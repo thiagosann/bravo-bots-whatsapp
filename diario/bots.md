@@ -107,3 +107,8 @@
 - O quê: webhook verificado e "messages" assinado. O "oi" do Thiago CHEGOU ao bot (assinatura ok, cliente distribuidora-teste reconhecido, banco ok), mas as 3 respostas foram recusadas pela Meta com o código 130497.
 - Fonte oficial (developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes.md, consultada em 07/12): 130497 = "The WhatsApp Business Account is restricted from messaging to users in certain countries"; a página remete à WhatsApp Business Messaging Policy. Explica também o Hello World que não chegou. A causa exata na conta de teste está [A CONFIRMAR].
 - Próximo (Thiago): ver no WhatsApp Manager e em Qualidade da conta se há restrição; conferir o país do portfólio Bravo Tecnologia; se não houver explicação, abrir chamado no suporte da Meta com o código, ou testar com o número próprio (chip novo).
+
+### 2026-12-06 21:14 — ANÁLISE
+- WhatsApp Manager da Test Messaging Account: nenhuma restrição ou alerta (o 2º alerta era propaganda da Marketing Messages API). "Índia" em Configurações de pagamento é o recurso de pagamentos da Índia, não o país da conta (hipótese descartada). Número de teste +1 555-629-4285 com 0 mensagens enviadas e 3 de 5 destinatários (confirmado na tela: o limite é 5).
+- Conclusão: entrada funciona de ponta a ponta; a saída para o Brasil é bloqueada pela Meta (130497) sem motivo visível na conta. Causa [A CONFIRMAR].
+- Caminhos: (A) chamado no suporte da Meta com o erro 130497; (B, recomendado) registrar o chip novo como número próprio da Bravo. Nenhuma mudança de código é necessária.
