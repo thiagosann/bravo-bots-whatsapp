@@ -102,3 +102,8 @@
 - O quê: num print da tela de webhook da Meta, o token de acesso (WHATSAPP_TOKEN) apareceu inteiro, colado por engano no campo "Verificar token". Não foi usado nem copiado para nenhum arquivo.
 - Ação: Thiago gerou um token novo e atualizou WHATSAPP_TOKEN (e VERIFY_TOKEN) na Vercel; republicado em dpl_BSqmsV54upgFkToYpAh6qsbKXJMQ (202 testes ok). O token exposto era temporário (~24 h).
 - Próximo: verificar o webhook com o VERIFY_TOKEN certo e assinar "messages".
+
+### 2026-12-06 21:09 — ANÁLISE
+- O quê: webhook verificado e "messages" assinado. O "oi" do Thiago CHEGOU ao bot (assinatura ok, cliente distribuidora-teste reconhecido, banco ok), mas as 3 respostas foram recusadas pela Meta com o código 130497.
+- Fonte oficial (developers.facebook.com/documentation/business-messaging/whatsapp/support/error-codes.md, consultada em 07/12): 130497 = "The WhatsApp Business Account is restricted from messaging to users in certain countries"; a página remete à WhatsApp Business Messaging Policy. Explica também o Hello World que não chegou. A causa exata na conta de teste está [A CONFIRMAR].
+- Próximo (Thiago): ver no WhatsApp Manager e em Qualidade da conta se há restrição; conferir o país do portfólio Bravo Tecnologia; se não houver explicação, abrir chamado no suporte da Meta com o código, ou testar com o número próprio (chip novo).
