@@ -90,3 +90,10 @@
 - O quê: Thiago criou o Upstash Redis (bots-bravo-teste, Free, iad1, sem Prod Pack nem eviction) e conectou ao projeto com o prefixo KV.
 - Verificado: variáveis KV_REST_API_URL, KV_REST_API_TOKEN, KV_URL, KV_REDIS_URL e KV_REST_API_READ_ONLY_TOKEN em Production, marcadas como sensíveis (só os nomes conferidos). Republicado: dpl_5T1YMN3qY8ToRkdjcoTRKRiwEwnR (202 testes ok antes).
 - Próximo (Thiago): app na Meta + variáveis (passo 2 e 3 da fase 1).
+
+### 2026-12-06 21:01 — ENTREGA
+- O quê: app da Meta "Bravo Bots Teste" criado pelo Thiago (portfólio Bravo Tecnologia, não verificado; número de teste +1 555 629 4285; destinatários: celular pessoal dele e WhatsApp Business da Bravo Home). Phone number ID 1547467251781274 (não é segredo) criado por mim em WHATSAPP_PHONE_ID.
+- Thiago colou na Vercel (Production, sensitive): WHATSAPP_TOKEN (temporário; o anterior apareceu em parte num print, por isso o orientei a gerar um novo), APP_SECRET, VERIFY_TOKEN, DISTRIBUIDORA_WA (Bravo Home), PAINEL_SENHA, ADMIN_SENHA. Conferi só os nomes.
+- Republicado: dpl_DBbWaEoTdUzfSbf6smY9R7a3dngq (202 testes ok). No ar: POST sem assinatura agora dá 401 (APP_SECRET ativo); GET com token errado dá 403; painel 401.
+- Observação: o "Hello World" da Meta não chegou ao celular (nem com nem sem o 9). Hipótese: cobrança de modelo sem forma de pagamento [A CONFIRMAR]. Vou ver o motivo no status do webhook.
+- Próximo: Thiago configurar o webhook na Meta (Etapa 3).
