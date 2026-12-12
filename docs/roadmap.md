@@ -15,6 +15,28 @@
 
 ---
 
+## ▶ O que falta para ir ao ar (atualizado em 12/12)
+
+**Situação:** o código está pronto e no ar em teste. O webhook recebe as mensagens reais do celular do Thiago (Upstash, app da Meta, variáveis e webhook feitos em 06–07/12), mas **a Meta bloqueia as respostas** do número de teste para o Brasil (erro 130497, sem restrição visível na conta; chamado aberto pelo Thiago).
+
+| # | Falta | De quem | Bloqueia |
+|---|---|---|---|
+| 1 | **Chip novo** registrado como número próprio (sem WhatsApp instalado) → trocar `WHATSAPP_PHONE_ID` | Thiago (equipe troca e publica) | teste de ponta a ponta |
+| 2 | Resposta da Meta ao chamado do erro 130497 (alternativa ao item 1) | Meta | teste de ponta a ponta |
+| 3 | Roteiro manual `docs/testes/plataforma.md` no celular, com OK/FALHOU | Thiago + QA | liberar para cliente |
+| 4 | **GLP × política da Meta** (pergunta por escrito) | Thiago | gás em produção |
+| 5 | **Vercel Pro** (US$ 20/mês; o Hobby não permite uso comercial) | Thiago | cliente real |
+| 6 | Forma de pagamento na conta do WhatsApp (Meta) | Thiago | cliente real |
+| 7 | Token permanente (usuário do sistema) no lugar do temporário | Thiago | cliente real |
+| 8 | Modelo `aviso_novo_pedido` aprovado na Meta | Thiago | aviso fora da janela de 24 h |
+| 9 | Advogado: aviso de privacidade (contato/link), contrato de tratamento, retenção | Thiago | cliente real |
+| 10 | Dados reais da distribuidora: catálogo, preços, horário, área, celulares da equipe | Thiago → equipe | cliente real |
+| 11 | OK explícito do Thiago para liberar (`status: "producao"`) | Thiago | cliente real |
+
+Do lado da equipe não há bloqueio de código. O que a equipe ainda pode adiantar: os itens abertos de `seguranca.md` (N-7 em produção, N-21/N-23 antes da IA), os bugs da rodada da noite em `testes/distribuidora.md` e o 2º ramo, quando o Thiago escolher entre os modelos de `docs/ramos-modelos.md`.
+
+---
+
 ## v0 · Bot de teste (agora)
 **Estado (06/12):** plataforma v0.7.0 no ar em teste (`dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ`, 202 testes): bots treinados por `ramos/<bot>/instrucoes.md` (gas-agua), etapas genéricas, IA opcional desligada com tetos, painel admin/CRM `/admin`, checklist de integração, gerador de cliente, `npm run deploy:teste`. Falta só o manual do Thiago (`docs/passo-a-passo-thiago.md`). 2º ramo: depois, a escolher.
 
@@ -24,8 +46,8 @@ Entregas:
 - [x] Roteiro fixo (produto → quantidade → mais itens → endereço/localização → referência → pagamento → troco → nome → confirmar).
 - [x] Aviso do pedido no WhatsApp da distribuidora + painel com senha.
 - [x] Teste automático de conversa (`bots/distribuidora/teste-conversa.mjs`).
-- [ ] Upstash ligado no projeto da Vercel (Thiago).
-- [ ] App da Meta, número de teste, variáveis e webhook (Thiago).
+- [x] Upstash ligado no projeto da Vercel (Thiago, 06/12).
+- [x] App da Meta, número de teste, variáveis e webhook (Thiago, 06–07/12). Mensagens chegam ao bot; as respostas são bloqueadas pela Meta (130497).
 - [ ] Roteiro manual `docs/testes/distribuidora.md` executado no celular, com OK/FALHOU por caso (QA).
 
 **Pronto quando:** pedido completo feito do celular cadastrado chega no WhatsApp da distribuidora e no painel; todos os casos "só no celular" do roteiro de QA passam.
