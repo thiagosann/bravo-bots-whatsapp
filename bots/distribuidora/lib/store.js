@@ -80,6 +80,7 @@ async function incrComPrazo(chave, seg) {
 export const idConversa = (wa) => crypto.createHash("sha256").update("conversa|" + String(wa)).digest("hex").slice(0, 20);
 export const ID_CONVERSA = /^[0-9a-f]{20}$/;
 // Id dos limites por contato (N-3): outro hash do telefone, para não reaparecer como chave da conversa
+const idChave = (c) => crypto.createHash("sha256").update("pedido|" + String(c)).digest("hex").slice(0, 32);
 const idLimite = (wa) => crypto.createHash("sha256").update("limite|" + String(wa)).digest("hex").slice(0, 20);
 export const MAX_MSGS_CONVERSA = 300;
 export const MAX_FALHAS = 200;
@@ -91,6 +92,10 @@ const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,40}$/;
 export const HIST_DIAS = 30, HIST_TTL = HIST_DIAS * 86400;
 const centavos = (v) => Math.max(0, Math.round(Number(v || 0) * 100)) || 0;
 const ANONIMO = { nomeCliente: "", telefone: "", endereco: "", referencia: "", local: null, mapa: "", troco: "" };
+// LGPD (docs/ramos-modelos.md §5.1): respostas das etapas genéricas (observação, preferência, descrição...) são texto
+// livre e podem ter dado pessoal. Ao anonimizar, o rótulo fica e o valor vira este marcador.
+export const APAGADO = "apagado";
+const anonimizarRespostas = (rs) => (Array.isArray(rs) ? rs.map(r => ({ ...r, valor: APAGADO })) : rs);
 
 /**
  * Store de um cliente. Prazos (docs/dados.md §6): sessão 2 h; ids de mensagem 7 dias; pedido, índices e
@@ -218,8 +223,9 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
 
     async travar(chave, seg) { return (await cmd("SET", k(`lk:${chave}`), "1", "NX", "EX", String(seg))) === "OK"; },
     async destravar(chave) { await cmd("DEL", k(`lk:${chave}`)); },
-    async reservarPedido(chave) { return (await cmd("SET", k(`pk:${chave}`), "1", "NX", "EX", "86400")) === "OK"; },
-    async liberarPedido(chave) { await cmd("DEL", k(`pk:${chave}`)); },
+    // a chave de idempotência pode ter o telefone (reserva sem `s.chave`): no nome da chave vai só um hash dela
+    async reservarPedido(chave) { return (await cmd("SET", k(`pk:${idChave(chave)}`), "1", "NX", "EX", "86400")) === "OK"; },
+    async liberarPedido(chave) { await cmd("DEL", k(`pk:${idChave(chave)}`)); },
     // true na primeira mensagem do contato (dentro do prazo de retenção)
     async novoContato(wa) { return (await cmd("SET", k(`c:${wa}:v`), "1", "NX", "EX", String(RET))) === "OK"; },
     // true se a equipe já foi avisada de "atendente" deste contato nos últimos `seg` segundos
@@ -258,7 +264,10 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
       return vs.filter(Boolean).map(v => JSON.parse(v));
     },
     async ultimoPedido(wa) { const [n] = (await cmd("LRANGE", k(`c:${wa}:p`), "0", "0")) || []; const p = n ? await st.getPedido(n) : null; return p && p.telefone === wa ? p : null; },
-    async anonimizarPedido(p) { const a = { ...p, ...ANONIMO, apagarAposConcluir: false, anonimizadoEm: new Date().toISOString() }; await st.salvarPedido(a); return a; },
+    async anonimizarPedido(p) {
+      const a = { ...p, ...ANONIMO, ...("respostas" in p ? { respostas: anonimizarRespostas(p.respostas) } : {}), apagarAposConcluir: false, anonimizadoEm: new Date().toISOString() };
+      await st.salvarPedido(a); return a;
+    },
     // LGPD: apaga sessão e marcas do contato e anonimiza os pedidos dele. Devolve {n, pendentes}.
     // BUG-06: pedido em aberto (novo/saiu) não é anonimizado agora: fica marcado `apagarAposConcluir` e o painel
     // anonimiza quando ele for entregue ou cancelado (a equipe ainda precisa do endereço e do telefone para entregar).

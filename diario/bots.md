@@ -134,3 +134,9 @@
 - Contadores novos (prefixo do cliente, 30 dias, criados já com prazo): `h:<dia>:pedidos|centavos|conversas` e `ult_pedido`. Custo Redis: +5 comandos por pedido, +2 por conversa nova, +1 a 3 por cancelamento no painel, 1 MGET por abertura da página do cliente.
 - Testes: `test/admin-crm.test.mjs` (13 testes). Suíte dos arquivos do repositório: 230/230 verdes. Mutação em 5 pontos (escape do Tom, limpeza do cache no Atualizar, filtro por bot, prazo de 30 dias, contagem de conversa nova só sem sessão): cada uma derrubou exatamente 1 teste.
 - Pendências: arquivos de teste do QA ainda não commitados (`conversa-extra*`) têm falhas próprias (não são do admin); deploy pelo gerente.
+
+### 2026-12-12 01:07 — ENTREGA
+- O quê: "apagar meus dados" cobre as respostas das etapas genéricas (dev-bots). Fecha docs/ramos-modelos.md §5.1 e N-33 em docs/seguranca.md §9.4.
+- Detalhes: `anonimizarPedido` (lib/store.js) troca o valor de cada resposta genérica por "apagado" (rótulo fica), na hora (pedido concluído) ou ao concluir no painel (pedido em aberto, regra BUG-06). Conversas, sessão, marcas e fila de falhas do contato já eram limpas na hora (conferido no teste). Chave `pk:` de idempotência passou a usar hash (podia levar o telefone). Painel mostra "apagado"; admin segue 200.
+- Resultado: test/lgpd-respostas.test.mjs 5/5 (lanchonete, salão, loja, _exemplo-teste + pedido já concluído), varrendo todas as chaves do Redis simulado do cliente; mutação (desfazer a correção) derruba os 5. npm test: 363 testes, 345 pass, 0 fail, 18 TODO (bugs conhecidos do QA). Sem deploy.
+- Pendências: nenhuma.

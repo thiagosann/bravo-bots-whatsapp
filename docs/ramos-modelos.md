@@ -164,13 +164,21 @@ export default {
 
 ## 5. Limites do motor que apareceram (e o que cada ramo precisaria para ficar melhor)
 
-### 5.1 Achado de LGPD (para o `seguranca-bots`)
+### 5.1 Achado de LGPD (para o `seguranca-bots`): RESOLVIDO em 2026-12-12
 
-"Apagar meus dados" anonimiza só os campos do motor (`nomeCliente`, `telefone`, `endereco`, `referencia`, `local`,
-`mapa`, `troco`; `ANONIMO` em `lib/store.js`). **As respostas das perguntas genéricas (`respostas`) ficam no pedido.**
-Por isso a lanchonete guarda o endereço na etapa do motor, e nenhum modelo pede dado pessoal em pergunta genérica. Mas o
-cliente pode escrever dado pessoal num texto livre (observação, preferência, descrição). Proposta: incluir `respostas`
-na anonimização (apagar os valores, manter os rótulos). Não alterei `lib/store.js` (outro agente trabalha nele hoje).
+Era: "apagar meus dados" anonimizava só os campos do motor (`ANONIMO` em `lib/store.js`); as respostas das perguntas
+genéricas (`respostas`: observação, preferência de horário, descrição do produto, defeito...) ficavam no pedido.
+
+Agora `anonimizarPedido` (`lib/store.js`) também troca o **valor** de cada resposta genérica pelo marcador `"apagado"`
+(o rótulo fica, para o painel mostrar "• Observações: apagado"). Vale nos dois caminhos: pedido já concluído (na hora) e
+pedido em aberto (regra BUG-06: fica com `apagarAposConcluir` e é anonimizado quando o painel marca entregue/cancelado).
+Histórico de conversas, sessão, marcas e fila de falhas do contato já eram apagados na hora; a chave de idempotência do
+pedido (`pk:`) passou a usar hash (podia levar o telefone). Painel e admin seguem normais com pedido anonimizado.
+
+Teste: `test/lgpd-respostas.test.mjs`: para lanchonete, salão/barbearia, loja e `_exemplo-teste`, uma conversa grava um
+valor pessoal único numa resposta genérica, depois "apagar meus dados" e conclusão pelo painel; a varredura de **todas**
+as chaves do Redis simulado do cliente (nome e valor) não acha o valor, o nome de perfil nem o telefone. Desfazer a
+correção derruba os 5 testes. A orientação continua: nenhum modelo pede dado pessoal em pergunta genérica.
 
 ### 5.2 Por ramo
 
@@ -197,7 +205,7 @@ na anonimização (apagar os valores, manter os rótulos). Não alterei `lib/sto
   (`docs/seguranca.md` §5) [A CONFIRMAR o alcance para serviços].
   **O que seria preciso para um dia fazer:** (1) decisão do Thiago e do negócio sobre o escopo (só horário, sem
   conteúdo de saúde); (2) parecer jurídico sobre base legal e termo de consentimento; (3) no motor: anonimizar
-  `respostas` (5.1), histórico de conversas desligado ou com retenção mínima, gatilho de repasse por palavra de saúde
+  `respostas` (5.1, resolvido), histórico de conversas desligado ou com retenção mínima, gatilho de repasse por palavra de saúde
   dentro da mensagem e um tipo `(data)`; (4) revisão do `seguranca-bots` e da política da Meta para serviços de saúde;
   (5) contrato de operador com o negócio.
 - **Advocacia:** conflita com a **regra 6 do `CLAUDE.md`** (o projeto do escritório Caio Medeiros é separado; qualquer bot
