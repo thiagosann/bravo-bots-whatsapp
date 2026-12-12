@@ -112,3 +112,12 @@
 - WhatsApp Manager da Test Messaging Account: nenhuma restrição ou alerta (o 2º alerta era propaganda da Marketing Messages API). "Índia" em Configurações de pagamento é o recurso de pagamentos da Índia, não o país da conta (hipótese descartada). Número de teste +1 555-629-4285 com 0 mensagens enviadas e 3 de 5 destinatários (confirmado na tela: o limite é 5).
 - Conclusão: entrada funciona de ponta a ponta; a saída para o Brasil é bloqueada pela Meta (130497) sem motivo visível na conta. Causa [A CONFIRMAR].
 - Caminhos: (A) chamado no suporte da Meta com o erro 130497; (B, recomendado) registrar o chip novo como número próprio da Bravo. Nenhuma mudança de código é necessária.
+
+### 2026-12-12 00:56 — PEDIDO
+- O quê: noite de tora (master, a pedido do Thiago, 12/12): agentes rodando em paralelo, sem número real, sem custo, sem cliente.
+- Em andamento:
+  - dev-bots: admin/CRM v0.8.0 (página do bot com MD renderizado, bots sem cliente, histórico de 14 dias sem dado pessoal, filtro/ordenação, cache);
+  - dev-bots: 3 modelos de 2º ramo sem ativar (lanchonete, salão/barbearia, loja; clínica e advocacia ficam de fora por LGPD/regra 6);
+  - qa-bots: 40+ testes de conversa extras;
+  - seguranca-bots: revisão com o sistema já configurado e checklist atualizado.
+- Gerente: roadmap do que falta para ir ao ar; deploy de teste no fim, com tudo verde.
