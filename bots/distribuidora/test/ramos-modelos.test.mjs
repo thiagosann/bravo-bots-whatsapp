@@ -201,6 +201,24 @@ test("lanchonete: reclamação e pedido especial chamam a equipe", async () => {
   }
 });
 
+test("lanchonete (BUG-43): gatilho do MD dentro de frase curta chama a equipe; texto longo que só cita não chama", async () => {
+  const bot = "lanchonete";
+  for (const frase of ["tenho alergia a camarão", "Quero fazer uma reclamação do lanche de ontem", "o pedido veio errado!!", "preciso falar com o gerente"]) {
+    const de = novoCliente();
+    await post(de, T("oi"), P[bot]);
+    const r = await post(de, T(frase), P[bot]);
+    assert.equal(await etapa(bot, de), "humano", frase);
+    assert.ok(r.todos.some(x => x.to === EQUIPE[bot] && /Cliente pediu atendente/.test(texto(x))), frase);
+  }
+  // observação longa (mais de 60 caracteres) que cita "encomenda": segue o roteiro
+  const de = novoCliente();
+  for (const m of [T("oi"), L("prod:xburguer"), BT("q:1"), BT("mais:nao")]) await post(de, m, P[bot]);
+  const obs = "sem cebola e capricha no molho, é para levar junto com a encomenda da vizinha de cima";
+  const r = await post(de, T(obs), P[bot]);
+  assert.notEqual(await etapa(bot, de), "humano");
+  assert.ok(!r.todos.some(x => x.to === EQUIPE[bot]));
+});
+
 // ---------- salão / barbearia ----------
 test("salão/barbearia ponta a ponta: serviços da config, preferência de dia (texto livre), nome e pedido de horário a confirmar", async () => {
   const bot = "salao-barbearia", de = novoCliente();

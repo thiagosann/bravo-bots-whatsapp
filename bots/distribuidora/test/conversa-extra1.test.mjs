@@ -299,7 +299,7 @@ test("formas de pagamento digitadas: 'pix ', 'PIX', 'DINHEIRO', 'Cartão', 'cart
   }
 });
 
-test("formas de pagamento em frase: 'no pix', 'vou pagar no cartão', 'em dinheiro'", { todo: "BUG-30: frases como 'no pix' ou 'vou pagar em dinheiro' não escolhem a forma de pagamento (só o nome puro); o cliente leva a mesma pergunta" }, async () => {
+test("formas de pagamento em frase: 'no pix', 'vou pagar no cartão', 'em dinheiro'", async () => {
   for (const [dig, id] of [["no pix", "pix"], ["vou pagar no cartão", "cartao"], ["em dinheiro", "dinheiro"]]) {
     const de = novoCliente();
     await irAte(de, "pagamento");
@@ -319,7 +319,7 @@ test("produto digitado com caixa, acento e sem acento: 'ÁGUA', 'agua', 'GÁS', 
   }
 });
 
-test("'gaz' (erro de digitação de gás) mostra as opções de gás em vez de dizer que não achou", { todo: "BUG-31: erro de digitação comum ('gaz', 'agoa', 'botijao grande') não acha produto; só acento e caixa são tolerados" }, async () => {
+test("'gaz' (erro de digitação de gás) mostra as opções de gás em vez de dizer que não achou", async () => {
   const de = novoCliente();
   await post(de, T("oi"));
   const r = await post(de, T("gaz"));
@@ -328,7 +328,7 @@ test("'gaz' (erro de digitação de gás) mostra as opções de gás em vez de d
   assert.ok(ops.length && ops.every(id => id.startsWith("prod:gas")), "oferece só o gás: " + ops);
 });
 
-test("'quero 2 botijões' (plural) acha o botijão de gás", { todo: "BUG-32: plural de apelido ('botijões', 'galões', 'garrafões') não é reconhecido; o cliente cai em 'não encontrei' no pedido mais comum" }, async () => {
+test("'quero 2 botijões' (plural) acha o botijão de gás", async () => {
   const de = novoCliente();
   await post(de, T("oi"));
   const r = await post(de, T("quero 2 botijões"));
@@ -349,7 +349,7 @@ test("cumprimentos em qualquer caixa e com emoji não viram produto, endereço n
   assert.equal((await sessao(de)).nomeCliente, undefined);
 });
 
-test("'Sim!' e 'ok.' com pontuação no resumo confirmam o pedido", { todo: "BUG-33: 'sim!', 'ok.', 'Sim, pode confirmar' no resumo não confirmam (só 'sim'/'ok' exatos); o cliente recebe o resumo de novo e acha que travou" }, async () => {
+test("'Sim!' e 'ok.' com pontuação no resumo confirmam o pedido", async () => {
   for (const dig of ["Sim!", "ok.", "Sim, pode confirmar"]) {
     const de = novoCliente();
     await irAte(de, "confirmar");
@@ -414,7 +414,7 @@ test("quantidade digitada: '0', '21', 'abc' e número gigante são recusadas; '2
   }
 });
 
-test("quantidade fracionada ('2,5', '1.5') não é aceita como se fosse inteira", { todo: "BUG-34: '2,5' e '1.5' viram 2 e 1 sem avisar (parseInt); o cliente pode querer 'dois e meio' e recebe menos do que pediu" }, async () => {
+test("quantidade fracionada ('2,5', '1.5') não é aceita como se fosse inteira", async () => {
   for (const frac of ["2,5", "1.5"]) {
     const de = novoCliente(); await conversa(de, [T("oi"), L("prod:gas13")]);
     await post(de, T(frac));
@@ -422,7 +422,7 @@ test("quantidade fracionada ('2,5', '1.5') não é aceita como se fosse inteira"
   }
 });
 
-test("quantidade negativa ('-1', '-5') é recusada", { todo: "BUG-35: o sinal de menos é tirado como pontuação: '-1' vira 1 e '-5' vira 5 unidades" }, async () => {
+test("quantidade negativa ('-1', '-5') é recusada", async () => {
   for (const neg of ["-1", "-5"]) {
     const de = novoCliente(); await conversa(de, [T("oi"), L("prod:gas13")]);
     await post(de, T(neg));
@@ -430,7 +430,7 @@ test("quantidade negativa ('-1', '-5') é recusada", { todo: "BUG-35: o sinal de
   }
 });
 
-test("quantidade por extenso ('dois', 'três', 'uma')", { todo: "OBS-07 (já conhecida): quantidade por extenso não é reconhecida; repete a pergunta" }, async () => {
+test("quantidade por extenso ('dois', 'três', 'uma')", async () => {
   for (const [ext, n] of [["dois", 2], ["três", 3], ["uma", 1], ["cinco", 5]]) {
     const de = novoCliente(); await conversa(de, [T("oi"), L("prod:gas13"), T(ext)]);
     assert.equal((await sessao(de)).itens?.[0]?.qtd, n, ext);

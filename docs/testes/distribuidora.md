@@ -668,23 +668,23 @@ Como rodar só esta rodada: `cd bots/distribuidora && node --test test/conversa-
 
 Gravidade como na seção 4: **importante** = corrigir antes de depender; **menor** = pode ir depois. Nenhum **bloqueia**. Todos têm teste `todo` (arquivo e nome entre parênteses). Como testar no número de teste da Meta: os passos abaixo funcionam do celular de teste (A) sem preparo; os de horário não dependem do celular.
 
-| Id | Gravidade | Resumo | Teste |
-|---|---|---|---|
-| BUG-30 | menor | Frase de pagamento ("no pix", "vou pagar em dinheiro") não escolhe a forma | extra1 |
-| BUG-31 | menor | Erro de digitação ("gaz", "agoa") não acha produto | extra1 |
-| BUG-32 | menor | Plural de apelido ("botijões", "galões") não acha produto | extra1 |
-| BUG-33 | menor | "Sim!", "ok.", "Sim, pode confirmar" não confirmam o resumo | extra1 |
-| BUG-34 | menor | Quantidade "2,5" ou "1.5" vira 2 e 1 sem avisar | extra1 |
-| BUG-35 | menor | Quantidade "-1" ou "-5" vira 1 e 5 | extra1 |
-| BUG-36 | menor | Troco "-50" vira R$ 50 | extra2 |
-| BUG-37 | menor | Troco "100 ou 200" vira R$ 100 | extra2 |
-| BUG-38 | menor | "Cadê meu pedido, já faz 2 horas" não consulta o status | extra2 |
-| BUG-39 | menor | Comando com emoji ("cancelar 😡") não é reconhecido | extra2 |
-| BUG-40 | **importante** | "cancelar" depois do pedido confirmado responde "Pedido cancelado", mas o pedido segue ativo e a equipe não é avisada | extra2 |
-| BUG-41 | menor | Localização sem coordenadas avança sem endereço | extra2 |
-| BUG-42 | **importante** | Comando com pontuação ("Cancelar!", "atendente!", "voltar.") vira resposta da etapa (no nome, "Cancelar!" é gravado como nome de quem recebe) | extra2 |
-| BUG-43 | **importante** | Frase natural pedindo atendente ("preciso de um atendente", "atendente por favor") não chama a equipe e vira texto da etapa | extra2 |
-| BUG-44 | menor | Duas mensagens do mesmo cliente ao mesmo tempo: a última gravação da sessão apaga a primeira (sem trava por contato fora do Confirmar) | extra3 |
+| Id | Gravidade | Resumo | Teste | Situação (0.8.1) |
+|---|---|---|---|---|
+| BUG-30 | menor | Frase de pagamento ("no pix", "vou pagar em dinheiro") não escolhe a forma | extra1 | RESOLVIDO: forma citada como palavra em frase curta (só uma forma) · extra1 "formas de pagamento em frase" + correcoes-081 "BUG-30" |
+| BUG-31 | menor | Erro de digitação ("gaz", "agoa") não acha produto | extra1 | RESOLVIDO: "z" final = "s" e erro de uma letra em palavra de 4+ letras · extra1 "'gaz'" + correcoes-081 "BUG-31/32" |
+| BUG-32 | menor | Plural de apelido ("botijões", "galões") não acha produto | extra1 | RESOLVIDO: plural normalizado dos dois lados (botijões/galões/garrafões) · extra1 "'quero 2 botijões'" + correcoes-081 "BUG-31/32" |
+| BUG-33 | menor | "Sim!", "ok.", "Sim, pode confirmar" não confirmam o resumo | extra1 | RESOLVIDO: confirmação sem pontuação, só palavras de concordância · extra1 "'Sim!' e 'ok.'" + correcoes-081 "BUG-33" |
+| BUG-34 | menor | Quantidade "2,5" ou "1.5" vira 2 e 1 sem avisar | extra1 | RESOLVIDO: pede de novo com `qtdInteira` · extra1 "quantidade fracionada" + correcoes-081 "BUG-34/35" |
+| BUG-35 | menor | Quantidade "-1" ou "-5" vira 1 e 5 | extra1 | RESOLVIDO: idem (`qtdInteira`) · extra1 "quantidade negativa" + correcoes-081 "BUG-34/35" |
+| BUG-36 | menor | Troco "-50" vira R$ 50 | extra2 | RESOLVIDO: pede de novo com `trocoSoValor` · extra2 "troco '-50'" + correcoes-081 "BUG-36/37" |
+| BUG-37 | menor | Troco "100 ou 200" vira R$ 100 | extra2 | RESOLVIDO: dois valores = `trocoUmValor` · extra2 "troco com dois valores" + correcoes-081 "BUG-36/37" |
+| BUG-38 | menor | "Cadê meu pedido, já faz 2 horas" não consulta o status | extra2 | RESOLVIDO: frase curta (até 60) · extra2 "'cadê meu pedido' com texto a mais" + correcoes-081 "BUG-38" |
+| BUG-39 | menor | Comando com emoji ("cancelar 😡") não é reconhecido | extra2 | RESOLVIDO: comandos comparados sem emoji · extra2 "'cancelar 😡'" + correcoes-081 "BUG-42/39" |
+| BUG-40 | **importante** | "cancelar" depois do pedido confirmado responde "Pedido cancelado", mas o pedido segue ativo e a equipe não é avisada | extra2 | RESOLVIDO: novo = cancela de fato; saiu = não cancela, avisa a equipe · extra2 "'cancelar' depois do pedido confirmado" + correcoes-081 (5 testes "BUG-40") |
+| BUG-41 | menor | Localização sem coordenadas avança sem endereço | extra2 | RESOLVIDO: pede o endereço escrito · extra2 "localização sem latitude/longitude" + correcoes-081 "BUG-41" |
+| BUG-42 | **importante** | Comando com pontuação ("Cancelar!", "atendente!", "voltar.") vira resposta da etapa (no nome, "Cancelar!" é gravado como nome de quem recebe) | extra2 | RESOLVIDO: comandos comparados sem pontuação · extra2 "comando com pontuação" + correcoes-081 "BUG-42/39" |
+| BUG-43 | **importante** | Frase natural pedindo atendente ("preciso de um atendente", "atendente por favor") não chama a equipe e vira texto da etapa | extra2 | RESOLVIDO: frase curta com pedido/cortesia; gatilhos dos ramos dentro de frase curta · extra2 "frase natural pedindo atendente" + correcoes-081 "BUG-43" + ramos-modelos "lanchonete (BUG-43)" |
+| BUG-44 | menor | Duas mensagens do mesmo cliente ao mesmo tempo: a última gravação da sessão apaga a primeira (sem trava por contato fora do Confirmar) | extra3 | RESOLVIDO: trava por contato no webhook · extra3 "dois toques quase juntos" + correcoes-081 (3 testes "BUG-44") |
 
 Também ficaram como `todo` três casos de **observação já conhecida** (sem número de BUG novo): quantidade por extenso e troco por extenso (**OBS-07**) e endereço sem número (**OBS-02**). Se a decisão for aceitar, basta remover a marca `todo` do teste.
 
@@ -711,3 +711,26 @@ Também ficaram como `todo` três casos de **observação já conhecida** (sem n
 - **Já coberto pelo automático** (Redis em memória, Meta simulada, relógio fixo): tudo da tabela 10.1, inclusive limites (30 por minuto, 300 por dia, 5 pedidos por dia), horário e virada de dia, mensagens enormes, reenvio da Meta, status de entrega e atendente pelo painel.
 - **Não coberto pelo automático (celular ou ambiente real)**: expiração real de 2 h e de 24 h no Redis (aqui a sessão é apagada à mão, a marca de 24 h também; `redis-real.test.mjs` só roda com `redis-server`); trava de 10 min do aviso de atendente e janela de 24 h da Meta com relógio real; botões e listas reais (rótulo cortado em 20 e 24 caracteres, teclado do celular colocando ponto final ou emoji automático, que dá base para BUG-33/39/42); localização real pelo clipe e áudio real; mensagem enorme colada de verdade (o app corta em 4096); duas mensagens realmente simultâneas (BUG-44) e a ordem de entrega do lote pela Meta; status `delivered`/`read`/`failed` reais; aviso à equipe fora da janela de 24 h (modelo); fuso real do servidor da Vercel perto da meia-noite (`TZ` do ambiente; o código usa o fuso da config).
 - **Roteiro rápido no celular para os BUGs importantes** (5 min, celular A): (1) fazer um pedido e, depois de Confirmar, escrever "cancelar" (BUG-40); (2) no nome escrever "Cancelar!" (BUG-42); (3) no nome escrever "preciso de um atendente" (BUG-43). Esperado: nenhum vira dado do pedido, e o aviso à equipe chega no celular B.
+
+### 10.4 Correções da 0.8.1 (dev-bots, 12/12)
+
+Os 15 BUGs (BUG-30 a BUG-44) estão **RESOLVIDOS** (coluna "Situação" da 10.2): os testes `todo` deles viraram testes normais e
+passam, e `test/correcoes-081.test.mjs` tem os casos a mais (o que não pode disparar, aviso à equipe, painel, trava). Das três
+observações antigas:
+
+- **OBS-07, quantidade por extenso: RESOLVIDA** ("um/uma" a "vinte", também "quero duas"; "vinte e um" continua pedindo o número). Teste extra1 "quantidade por extenso".
+- **OBS-07, troco por extenso: PENDENTE.** Centenas e valores compostos ("duzentos e cinquenta") pedem um leitor de números compostos; o ganho é pequeno (o cliente digita o número ou toca no botão). Teste continua `todo`.
+- **OBS-02, endereço sem número: PENDENTE.** Exigir número recusaria endereços reais sem número (s/n, sítio, zona rural, condomínio pelo nome). Precisa de decisão de regra (ex.: aceitar "s/n" explícito). Teste continua `todo`.
+
+**Comportamento novo do "cancelar" (BUG-40).** Vale quando não há pedido sendo montado (depois do Confirmar, com a sessão
+vencida ou ainda no menu sem nada escolhido) e olha o último pedido do contato feito nas últimas 24 h:
+- pedido **novo**: é cancelado de fato (status Cancelado, sai do total do dia, anonimizado se o cliente tinha pedido para apagar os dados), a equipe recebe "❌ Cliente cancelou o pedido #N" e o painel mostra "cancelado pelo cliente no WhatsApp"; o cliente recebe `pedidoCancelado`;
+- pedido que já **saiu**: o robô **não** cancela; marca o pedido ("⚠️ cliente pediu para cancelar: fale com ele" no painel), avisa a equipe e responde `cancelarSaiu` (a equipe vai falar com ele);
+- entregue, cancelado ou sem pedido: `nadaCancelar` (ou o menu, se for a 1ª mensagem sem pedido nenhum).
+"cancelar" no meio de um pedido sendo montado continua cancelando só a montagem ("Pedido cancelado"), sem mexer no anterior.
+
+**Mutação** (a correção desfeita, a suíte tem de falhar): (1) BUG-42, `cancelar` comparado com o texto cru: 5 falhas;
+(2) BUG-44, sem a trava por contato: 2 falhas; (3) BUG-40, sem o cancelamento do pedido gravado: 4 falhas; (4) BUG-43, sem a
+frase curta: 3 falhas; (5) BUG-43, sem o limite de 60 caracteres: 1 falha. Restaurado o código, tudo verde.
+
+**Suíte:** 382 testes, 380 ok, 0 falhas, 2 `todo` (OBS-07 troco e OBS-02). Roteiro no celular da 10.3 vale para conferir os BUGs importantes no número de teste.

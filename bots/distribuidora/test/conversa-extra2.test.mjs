@@ -30,20 +30,20 @@ test("troco recusado: zero, negativo, igual ao total, menor que o total e texto 
   }
 });
 
-test("troco '-50' (negativo) não vira troco de R$ 50", { todo: "BUG-36: o sinal de menos é descartado e '-50' vira troco de R$ 50 (mesma causa do BUG-35); com total acima de 50 é recusado, com total menor passa" }, async () => {
+test("troco '-50' (negativo) não vira troco de R$ 50", async () => {
   const de = novoCliente();
   await conversa(de, [T("oi"), L("prod:agua10"), BT("q:1"), BT("mais:nao"), T("Rua do Troco 1 Centro"), BT("ref:pular"), BT("pag:dinheiro")]); // total 9
   await post(de, T("-50"));
   assert.equal(await etapa(de), "troco");
 });
 
-test("troco com dois valores ('100 ou 200') ou valor e depois texto não é aceito como um único valor", { todo: "BUG-37: '100 ou 200' vira troco de R$ 100 (pega só o primeiro número); a equipe leva o troco errado se o cliente quis dizer 200" }, async () => {
+test("troco com dois valores ('100 ou 200') ou valor e depois texto não é aceito como um único valor", async () => {
   const de = await noTroco();
   await post(de, T("300 ou 500"));
   assert.equal(await etapa(de), "troco");
 });
 
-test("troco por extenso ('duzentos e cinquenta', 'trezentos')", { todo: "OBS-07 (já conhecida, mesma ideia da quantidade): valor por extenso no troco é recusado" }, async () => {
+test("troco por extenso ('duzentos e cinquenta', 'trezentos')", { todo: "OBS-07 (PENDENTE na 0.8.1): a quantidade por extenso até vinte foi resolvida; o troco por extenso (centenas, 'duzentos e cinquenta') exige um leitor de números compostos e fica para decisão (o botão e o número digitado resolvem)" }, async () => {
   const de = await noTroco();
   await post(de, T("trezentos"));
   assert.equal(await etapa(de), "nome");
@@ -101,7 +101,7 @@ test("endereço incompleto é recusado e a pergunta continua: só CEP, só núme
   }
 });
 
-test("endereço só com a rua, sem número nem bairro ('Rua das Flores'), pede o que falta", { todo: "OBS-02 (já conhecida): endereço sem número é aceito (8+ caracteres, 2+ palavras); a equipe fica sem o número da casa" }, async () => {
+test("endereço só com a rua, sem número nem bairro ('Rua das Flores'), pede o que falta", { todo: "OBS-02 (PENDENTE na 0.8.1): exigir número recusaria endereços reais sem número (s/n, sítio, zona rural, condomínio por nome); precisa de decisão do Thiago/QA sobre a regra (ex.: aceitar 's/n' explícito)" }, async () => {
   const de = novoCliente();
   await irAte(de, "endereco");
   await post(de, T("Rua das Flores"));
@@ -195,7 +195,7 @@ test("localização sem nome nem endereço (só coordenadas) é aceita e mostra 
   assert.match(texto(r.cliente.at(-1)), /\(localização enviada\)/);
 });
 
-test("localização sem latitude/longitude não vale como endereço", { todo: "BUG-41: localização sem coordenadas avança para a referência sem endereço algum; só no resumo o bot volta ao endereço (a Meta sempre manda coordenadas, por isso menor)" }, async () => {
+test("localização sem latitude/longitude não vale como endereço", async () => {
   const de = novoCliente();
   await irAte(de, "endereco");
   const r = await post(de, { type: "location", location: { name: "Sem coordenadas" } });
@@ -325,7 +325,7 @@ test("'cadê meu pedido' no meio de um segundo pedido mostra o status do primeir
   assert.equal(await etapa(de), "endereco");
 });
 
-test("'cadê meu pedido' com texto a mais ('faz 2 horas', 'por favor') ainda mostra o status", { todo: "BUG-38: 'cadê meu pedido, já faz 2 horas' e 'cadê meu pedido por favor' não são entendidos como consulta de status; depois do pedido o cliente recebe o menu de vendas" }, async () => {
+test("'cadê meu pedido' com texto a mais ('faz 2 horas', 'por favor') ainda mostra o status", async () => {
   const de = novoCliente();
   await irAte(de, "confirmar"); await post(de, BT("ok"));
   for (const dig of ["cadê meu pedido, já faz 2 horas", "cadê meu pedido por favor", "gostaria de saber onde está meu pedido"]) {
@@ -363,7 +363,7 @@ test("'cancelar' (em maiúsculas, com 'pedido') cancela em cada etapa e a sessã
   });
 });
 
-test("'cancelar' com emoji ('cancelar 😡') cancela como 'cancelar'", { todo: "BUG-39: palavra de comando seguida de emoji ('cancelar 😡', 'atendente 🙏') não é reconhecida; vira texto da etapa (endereço, nome, referência...)" }, async () => {
+test("'cancelar' com emoji ('cancelar 😡') cancela como 'cancelar'", async () => {
   const de = novoCliente();
   await irAte(de, "nome");
   await post(de, T("cancelar 😡"));
@@ -371,7 +371,7 @@ test("'cancelar' com emoji ('cancelar 😡') cancela como 'cancelar'", { todo: "
   assert.notEqual(await etapa(de), "nome");
 });
 
-test("'cancelar' depois do pedido confirmado não diz 'Pedido cancelado' enquanto o pedido segue 'novo' no painel", { todo: "BUG-40: depois de confirmar, 'cancelar' responde 'Pedido cancelado' mas o pedido continua ativo e a equipe não é avisada; o cliente acredita que cancelou e a entrega sai" }, async () => {
+test("'cancelar' depois do pedido confirmado não diz 'Pedido cancelado' enquanto o pedido segue 'novo' no painel", async () => {
   const de = novoCliente();
   await irAte(de, "confirmar"); await post(de, BT("ok"));
   const antes = enviados.length;
@@ -409,7 +409,7 @@ test("comandos globais viram texto de endereço, nome ou referência? 'ajuda', '
   assert.equal((await sessao(de)).endereco, undefined, "menu zera");
 });
 
-test("comando com pontuação ('Cancelar!', 'atendente!', 'voltar.', 'menu!', 'humano!!') funciona como sem pontuação em qualquer etapa", { todo: "BUG-42: o roteiro compara cancelar/voltar/menu/atendente com o texto cru; um '!' ou '.' no fim faz o comando virar resposta da etapa (na etapa do nome, 'Cancelar!' e 'atendente!' são gravados como nome de quem recebe a entrega)" }, async () => {
+test("comando com pontuação ('Cancelar!', 'atendente!', 'voltar.', 'menu!', 'humano!!') funciona como sem pontuação em qualquer etapa", async () => {
   for (const alvo of ["referencia", "nome"]) {
     for (const [cmd, esperado] of [["Cancelar!", "fim"], ["atendente!", "humano"], ["voltar.", null], ["humano!!", "humano"]]) {
       const de = novoCliente(); await irAte(de, alvo);
@@ -421,7 +421,7 @@ test("comando com pontuação ('Cancelar!', 'atendente!', 'voltar.', 'menu!', 'h
   }
 });
 
-test("frase natural pedindo atendente ('preciso de um atendente', 'me passa pra um atendente', 'atendente por favor') chama a equipe", { todo: "BUG-43: só 'atendente', 'quero falar com atendente' e variações exatas chamam a equipe; 'preciso de um atendente' e 'atendente por favor' viram texto da etapa (nome, endereço ou referência); só o botão 'Falar com atendente' da lista resolve" }, async () => {
+test("frase natural pedindo atendente ('preciso de um atendente', 'me passa pra um atendente', 'atendente por favor') chama a equipe", async () => {
   for (const frase of ["preciso de um atendente", "me passa pra um atendente", "atendente por favor", "quero falar com uma pessoa de verdade"]) {
     const de = novoCliente(); await irAte(de, "nome");
     const r = await post(de, T(frase));

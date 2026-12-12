@@ -521,7 +521,7 @@ test("ids inventados ou de outra etapa (produto, pagamento, 'cor:', 'q:99', 'mai
   assert.equal((await sessao(de)).itens.length, 0);
 });
 
-test("dois toques quase juntos do mesmo cliente (quantidade e 'não, continuar' em paralelo) são aplicados um depois do outro, sem perder a quantidade", { todo: "BUG-44: sem trava por contato na sessão, duas mensagens do mesmo cliente processadas ao mesmo tempo leem a mesma sessão e a última gravação apaga a primeira (aqui: a quantidade some e o cliente fica preso na pergunta de quantidade); o Confirmar tem trava, o resto do roteiro não" }, async () => {
+test("dois toques quase juntos do mesmo cliente (quantidade e 'não, continuar' em paralelo) são aplicados um depois do outro, sem perder a quantidade", async () => {
   const de = novoCliente();
   await conversa(de, [T("oi"), L("prod:gas13")]);
   await Promise.all([post(de, BT("q:2")), post(de, BT("mais:nao"))]);

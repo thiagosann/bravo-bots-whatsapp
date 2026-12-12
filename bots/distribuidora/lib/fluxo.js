@@ -25,6 +25,9 @@ const ativa = (cfg, etapa) => botDe(cfg).sequencia.includes(etapa);
 const genericas = (cfg) => botDe(cfg).etapas.filter(x => x.tipo);
 const etapaGen = (cfg, sessao) => genericas(cfg).find(x => x.sessao === sessao) || null;
 const primeiraEtapa = (cfg) => botDe(cfg).sequencia[0];
+// nada sendo montado: sem sessão, depois do pedido/cancelamento, ou ainda na 1ª pergunta sem nada escolhido (BUG-40)
+const semAndamento = (s, cfg) => !s || ["fim", "inicio"].includes(s.etapa)
+  || (s.etapa === primeiraEtapa(cfg) && !s.itens?.length && !Object.keys(s.respostas || {}).length && !s.corrigindo);
 
 export function novaSessao() { return { etapa: "inicio", itens: [], atualizado: Date.now() }; }
 
@@ -156,6 +159,11 @@ const RE_APAGAR = /\b(apagar|apague|apaga|apaguem|excluir|exclua|exclui|excluam|
 export const querApagar = (tp) => tp.length <= 80 && (RE_APAGAR.test(tp) || (/\blgpd\b/.test(tp) && /\b(apag|exclu|delet|remov|elimin)/.test(tp)));
 const SIM = new Set(["sim", "s", "ss", "isso", "pode", "pode ser", "confirmo", "claro", "ok"]);
 const NAO = new Set(["nao", "n", "nn", "nao quero", "negativo"]);
+// BUG-33: confirmação no resumo sem pontuação ("Sim!", "ok.", "Sim, pode confirmar"): só palavras de concordância,
+// com pelo menos uma forte. "sim, mas troca o endereço" não confirma (tem palavra de fora).
+const CONFIRMA_FORTE = new Set(["sim", "s", "ss", "ok", "okay", "isso", "pode", "confirmo", "confirmar", "confirma", "confirmado", "claro", "fechado", "certo", "perfeito"]);
+const CONFIRMA_RESTO = new Set(["ser", "mandar", "manda", "enviar", "envia", "fechar", "fecha", "mesmo", "tudo", "ta", "esta", "por", "favor", "pfv", "obrigado", "obrigada", "o", "pedido", "pode", "certinho", "beleza", "blz"]);
+const confirma = (tp) => { const ws = tp.split(" ").filter(Boolean); return ws.length > 0 && ws.length <= 8 && ws.some(w => CONFIRMA_FORTE.has(w)) && ws.every(w => CONFIRMA_FORTE.has(w) || CONFIRMA_RESTO.has(w)); };
 export function avisoPrivacidade(cfg) {
   const p = cfg.privacidade || {};
   return T(cfg, "avisoPrivacidade", { dias: cfg.retencaoDias || 90, contato: p.contato ? ` ou fale com ${p.contato}` : "", link: p.link ? ` Política: ${p.link}` : "" });
@@ -167,11 +175,29 @@ const comAviso = (respostas, aviso) => [...respostas, { tipo: "texto", texto: av
 // Repasse para humano: palavras e frases do MD ("## Repasse para humano"). Padrão do motor: atendente, humano, pessoa.
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const reRepasse = new WeakMap();
+// BUG-42/39: comparado também sem pontuação nem emoji ("atendente!", "atendente 🙏").
+// BUG-43: em frase curta (até MAX_FRASE_CURTA caracteres, sem pontuação), a palavra vale quando vem depois de um verbo de
+// pedido ("preciso de um atendente", "me passa pra um atendente", "quero falar com uma pessoa de verdade") ou seguida só de
+// cortesia ("atendente por favor"); a frase do MD vale como trecho inteiro da mensagem ("tenho alergia a camarão").
+// Texto longo que só cita a palavra não chama; nome/endereço com a palavra solta ("Maria Pessoa", "Rua Pessoa Anta") também não.
+export const MAX_FRASE_CURTA = 60;
+const PEDIDO_HUMANO = "quero|queria|quer|preciso|precisava|precisando|gostaria|desejo|pode|poderia|podia|me|chama|chame|chamar|passa|passe|passar|transfere|transfira|transferir|manda|mande|falar|fala|conversar";
+const CORTESIA = "por favor|porfavor|pf|pfv|pls|agora|urgente|ja|rapido|aqui|pra mim|ai";
 function pedeHumano(cfg, t, tp) {
   const b = botDe(cfg);
-  if (!reRepasse.has(b)) reRepasse.set(b, b.repasse.palavras.length ? new RegExp(`^(quero )?(falar com )?(o |a |um |uma )?(${b.repasse.palavras.map(escRe).join("|")})$`) : null);
+  if (!reRepasse.has(b)) {
+    const pal = b.repasse.palavras.map(escRe).join("|");
+    reRepasse.set(b, {
+      exata: pal ? new RegExp(`^(quero )?(falar com )?(o |a |um |uma )?(${pal})$`) : null,
+      pedido: pal ? new RegExp(`\\b(${PEDIDO_HUMANO})\\b( \\S+){0,4} (${pal})\\b`) : null,
+      cortesia: pal ? new RegExp(`^(o |a |um |uma )?(${pal})( (${CORTESIA}))+$`) : null,
+      frases: b.repasse.frases.map(f => semPont(f)).filter(Boolean).map(f => new RegExp(`(^| )${escRe(f)}( |$)`)),
+    });
+  }
   const re = reRepasse.get(b);
-  return !!(re && re.test(t)) || b.repasse.frases.includes(t) || b.repasse.frases.includes(tp);
+  if ((re.exata && (re.exata.test(t) || re.exata.test(tp))) || b.repasse.frases.includes(t) || b.repasse.frases.includes(tp)) return true;
+  if (!tp || tp.length > MAX_FRASE_CURTA) return false;
+  return !!((re.pedido && re.pedido.test(tp)) || (re.cortesia && re.cortesia.test(tp)) || re.frases.some(f => f.test(tp)));
 }
 const RE_CANCELAR = /^(eu )?(quero |pode |por favor |pfv )?(cancela|cancelar|cancele|cancelo|cancelamento)( (o |meu |esse |este |do )?pedido)?( por favor)?$/;
 const RE_VOLTAR = /^(voltar|volta|volte|anterior|etapa anterior)$/;
@@ -186,6 +212,9 @@ const SAUDACAO = /^(oi|ola|opa|eai|e ai|bom dia|boa tarde|boa noite|tudo bem|tud
 const RE_HORARIO = /^(qual (e )?o )?horarios?( de (funcionamento|atendimento|entrega))?$|^que horas (voces )?(abre|abrem|fecha|fecham)$|^(esta|ta|estao|tao|voces estao) abert[oa]s?$/;
 const RE_AJUDA = /^(ajuda|help|socorro|como funciona|comandos|opcoes)$/;
 const RE_STATUS = /^(cade|kd|onde (esta|ta|anda)|qual (e )?o status d[oe]|status d[oe]|como (esta|ta)) (o )?(meu )?(pedido|entrega)$|^(status|meu pedido|status do pedido|cade meu pedido|cade o pedido)$/;
+// BUG-38: "cadê meu pedido" dentro de frase curta ("cadê meu pedido, já faz 2 horas", "gostaria de saber onde está meu pedido")
+const RE_STATUS_FRASE = /\b(cade|kd|onde (esta|ta|anda|fica)|status d[oe]|como (esta|ta)) (o )?(meu )?(pedido|entrega)\b/;
+const querStatus = (tp) => RE_STATUS.test(tp) || (tp.length <= MAX_FRASE_CURTA && RE_STATUS_FRASE.test(tp));
 export const textoAjuda = TEXTOS_PADRAO.ajuda;
 
 // Produto pelo texto: nome exato/id, ou nome que contém o texto (3+ letras ou só números), ou apelido da config
@@ -198,7 +227,39 @@ function acharProdutos(cfg, t) {
   const porNome = cfg.produtos.filter(p => norm(p.nome).includes(t) || (p.apelidos || []).some(a => norm(a).includes(t)));
   if (porNome.length) return porNome;
   // "quero um botijão de gás": a frase contém um apelido inteiro
-  return cfg.produtos.filter(p => (p.apelidos || []).some(a => norm(a).length >= 3 && new RegExp(`\\b${escRe(norm(a))}\\b`).test(t)));
+  const porApelido = cfg.produtos.filter(p => (p.apelidos || []).some(a => norm(a).length >= 3 && new RegExp(`\\b${escRe(norm(a))}\\b`).test(t)));
+  if (porApelido.length) return porApelido;
+  return porPalavra(cfg, t);
+}
+// BUG-31/32: último recurso, palavra a palavra. Plural e "z" final normalizados dos dois lados ("botijões" = "botijão",
+// "gaz" = "gás") e erro de uma letra só em palavra de 4+ letras ("agoa" = "água"). Sem dependência: distância de edição ≤ 1.
+const PALAVRA_VAZIA = new Set(["de", "da", "do", "das", "dos", "com", "sem", "para", "pra", "por", "uma", "um", "uns", "umas", "e", "ou",
+  "o", "a", "os", "as", "quero", "queria", "mais", "me", "ve", "manda", "mande", "preciso", "favor", "kg", "litro", "litros", "unidade", "unidades"]);
+export function raiz(w) {
+  w = w.replace(/z$/, "s");
+  if (w.length >= 4) w = w.replace(/(oes|aes|aos)$/, "ao").replace(/ns$/, "m").replace(/s$/, "");
+  return w;
+}
+const palavras = (x) => semPont(norm(x)).split(" ").filter(w => /\p{L}/u.test(w) && w.length >= 3 && !PALAVRA_VAZIA.has(w)).map(raiz);
+function dist1(a, b) { // distância de edição ≤ 1 (troca, falta ou sobra de uma letra)
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, dif = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++dif > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return dif + (a.length - i) + (b.length - j) <= 1;
+}
+const parecida = (a, b) => a === b || (a.length >= 4 && b.length >= 4 && dist1(a, b));
+function porPalavra(cfg, t) {
+  const qs = palavras(t);
+  if (!qs.length) return [];
+  return cfg.produtos.filter(p => {
+    const voc = [p.nome, ...(p.apelidos || [])].flatMap(palavras);
+    return qs.some(q => voc.some(v => parecida(q, v)));
+  });
 }
 const escolherEntre = (cfg, lista, t) => ({
   tipo: "lista", botao: "Ver opções", texto: T(cfg, "produtoAmbiguo", { texto: t }),
@@ -216,6 +277,21 @@ function opcoesCorrigir(cfg) {
   return o.slice(0, 10);
 }
 const perguntaCorrigir = (cfg) => ({ tipo: "lista", botao: "Corrigir", texto: T(cfg, "corrigirPergunta"), secoes: [{ titulo: "Corrigir", itens: opcoesCorrigir(cfg) }] });
+// OBS-07: quantidade por extenso, de "um/uma" a "vinte" ("dois", "três", "quero duas"). Fora disso: NaN (pede o número).
+const EXTENSO = { um: 1, uma: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9, dez: 10, onze: 11, doze: 12,
+  treze: 13, catorze: 14, quatorze: 14, quinze: 15, dezesseis: 16, dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20 };
+export function porExtenso(tp) {
+  const ws = String(tp || "").replace(/^(eu )?(quero|queria|manda|mande|pode ser|sao|e) /, "").split(" ").filter(w => !["unidade", "unidades", "so"].includes(w));
+  return ws.length === 1 && Object.hasOwn(EXTENSO, ws[0]) ? EXTENSO[ws[0]] : NaN;
+}
+// BUG-30: forma de pagamento dentro de frase ("no pix", "vou pagar no cartão", "em dinheiro"): a 1ª palavra do nome (ou o id)
+// aparece como palavra na frase curta; vale só se uma forma só for citada ("pix ou dinheiro" pergunta de novo).
+function pagEmFrase(cfg, tp) {
+  if (!tp || tp.length > MAX_FRASE_CURTA) return undefined;
+  const ws = new Set(tp.split(" "));
+  const achadas = cfg.pagamentos.filter(p => [p.id, semPont(norm(p.nome)).split(" ")[0]].some(x => x && x.length >= 3 && ws.has(x)));
+  return achadas.length === 1 ? achadas[0].id : undefined;
+}
 // BUG-14: "1.000" = mil; "1.000,50"; "300,00"; "R$ 250"; "troco p/ 300". Devolve número em centavos ou NaN.
 export function valorTroco(t) {
   const m = String(t).replace(/r\$|reais|real/g, " ").match(/\d[\d.,]*/);
@@ -277,7 +353,7 @@ export function precisaIA(s, e, cfg) {
   const etapa = !s || ["fim", "inicio"].includes(s.etapa) ? b.sequencia[0] : s.etapa;
   if (etapa !== "produto") return false;
   if (SAUDACAO.test(tp) && tp.split(" ").length <= 3) return false;
-  if (querApagar(tp) || pedeHumano(cfg, t, tp) || RE_MENU.test(t) || RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || RE_STATUS.test(tp) || RE_CANCELAR.test(t) || RE_VOLTAR.test(t)) return false;
+  if (querApagar(tp) || pedeHumano(cfg, t, tp) || RE_MENU.test(tp) || RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || querStatus(tp) || RE_CANCELAR.test(tp) || RE_VOLTAR.test(tp)) return false;
   return acharProdutos(cfg, t).length !== 1;
 }
 
@@ -367,17 +443,28 @@ function passoBase(s, e, cfg) {
     }
   }
   if (esc === "atend" || pedeHumano(cfg, t, tp) || e.ia?.intencao === "atendente") return humano(s || novaSessao());
-  if (RE_MENU.test(t)) return comeco();
+  if (RE_MENU.test(tp)) return comeco(); // BUG-42: "menu!" = "menu"
   // BUG-13: horário, ajuda e "cadê meu pedido" respondem e repetem a pergunta da etapa (a sessão não muda)
-  if (s?.etapa !== "humano" && !esc && (RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || RE_STATUS.test(tp))) {
+  if (s?.etapa !== "humano" && !esc && (RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || querStatus(tp))) {
     const p = s && perguntaDaEtapa(s, e, cfg);
-    if (RE_STATUS.test(tp)) return { sessao: s, respostas: p ? [p] : [], consultarStatus: true };
+    if (querStatus(tp)) return { sessao: s, respostas: p ? [p] : [], consultarStatus: true };
     const info = txt(RE_HORARIO.test(tp) ? textoHorario(cfg, agora) : T(cfg, "ajuda"));
     return p ? { sessao: s, respostas: [info, p] } : { ...comeco([info]) };
   }
+  // BUG-42/39: cancelar e voltar comparados sem pontuação nem emoji ("Cancelar!", "cancelar 😡", "voltar.")
+  const cancelar = esc === "cancelar" || RE_CANCELAR.test(tp);
+  // BUG-40: "cancelar" sem pedido em montagem (depois de confirmar, sessão vencida ou menu vazio) é sobre o pedido já
+  // gravado: `cancelarPedido` = o webhook procura o último pedido do contato (novo: cancela e avisa a equipe; saiu: não
+  // cancela, avisa a equipe e diz ao cliente que ela vai falar com ele). Sem pedido que dê para cancelar, vale a resposta daqui.
+  if (cancelar && semAndamento(s, cfg)) {
+    const base = !s ? comeco()
+      : ["fim", "inicio"].includes(s.etapa) ? out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "nadaCancelar"))])
+        : out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
+    return { ...base, cancelarPedido: true };
+  }
   if (!s) return comeco();
-  if (esc === "cancelar" || RE_CANCELAR.test(t)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
-  if (RE_VOLTAR.test(t) && s.etapa !== "humano") {
+  if (cancelar) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "cancelado"))], { encerrar: true });
+  if (RE_VOLTAR.test(tp) && s.etapa !== "humano") {
     if (s.etapa === "corrigir") return irConfirmar(s); // volta ao resumo (validado)
     const vv = voltar(s, e, cfg); if (vv) return out(vv.sessao, [vv.pergunta]);
     // BUG-27: já na 1ª pergunta (não há etapa anterior): repete a pergunta/menu, "voltar" nunca vira resposta
@@ -407,16 +494,20 @@ function passoBase(s, e, cfg) {
     case "qtd": {
       if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, atual: esc.slice(5) }, [perguntaQtd(cfg, prod(cfg, esc.slice(5)))]); // BUG-19: trocou de produto
       if (!prod(cfg, s.atual)) return out({ ...s, etapa: "produto" }, [menu(false)]);
-      const n = esc.startsWith("q:") ? Number(esc.slice(2)) : /^\d+$/.test(tp) ? parseInt(tp, 10) : parseInt(t, 10);
+      // BUG-34/35: "2,5", "1.5", "-1" não viram 2, 1 e 1: pede de novo explicando (número inteiro, sem sinal)
+      if (!esc && (/^-\s*\d/.test(t) || /\d\s*[.,]\s*\d/.test(t))) return out(s, [txt(T(cfg, "qtdInteira", { max: v["quantidade.max"] })), perguntaQtd(cfg, prod(cfg, s.atual))]);
+      const n = esc.startsWith("q:") ? Number(esc.slice(2)) : /^\d+$/.test(tp) ? parseInt(tp, 10) : /^\d/.test(t) ? parseInt(t, 10) : porExtenso(tp);
       if (!(n >= 1 && n <= v["quantidade.max"])) return out(s, [txt(T(cfg, "qtdInvalida", { max: v["quantidade.max"] })), perguntaQtd(cfg, prod(cfg, s.atual))]);
       return avancar({ ...s, itens: juntarItens(s.itens, [{ id: s.atual, qtd: n }]), atual: null }, "qtd");
     }
     case "mais":
       if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, etapa: "qtd", atual: esc.slice(5) }, [perguntaQtd(cfg, prod(cfg, esc.slice(5)))]); // BUG-19
-      if (esc === "mais:sim" || MAIS_SIM.has(t)) return out({ ...s, etapa: "produto" }, [menu(false)]);
-      if (esc === "mais:nao" || MAIS_NAO.has(t)) return avancar(s, "mais");
+      if (esc === "mais:sim" || MAIS_SIM.has(t) || MAIS_SIM.has(tp)) return out({ ...s, etapa: "produto" }, [menu(false)]);
+      if (esc === "mais:nao" || MAIS_NAO.has(t) || MAIS_NAO.has(tp)) return avancar(s, "mais");
       return out(s, [perguntaMais(s, cfg)]);
     case "endereco": {
+      // BUG-41: localização sem coordenadas não é endereço: pede o endereço escrito
+      if (e.local && (e.local.lat == null || e.local.lng == null || !Number.isFinite(Number(e.local.lat)) || !Number.isFinite(Number(e.local.lng)))) return out(s, [txt(T(cfg, "enderecoIncompleto"))]);
       if (e.local) return avancar({ ...s, local: { lat: e.local.lat, lng: e.local.lng }, endereco: String(e.local.endereco || "").slice(0, v["endereco.max"]) }, "endereco");
       const end = String(e.texto || "").trim();
       if (end.length > v["endereco.max"]) return out(s, [txt(T(cfg, "longoDemais", { oque: "O endereço", max: v["endereco.max"] }) + " " + T(cfg, "enderecoLongo"))]);
@@ -432,7 +523,7 @@ function passoBase(s, e, cfg) {
       return avancar({ ...s, referencia: ref }, "referencia");
     }
     case "pagamento": {
-      const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? cfg.pagamentos.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id : undefined);
+      const id = esc.startsWith("pag:") ? esc.slice(4) : (t ? cfg.pagamentos.find(p => norm(p.nome).startsWith(t) || p.id === t)?.id || pagEmFrase(cfg, tp) : undefined);
       if (!cfg.pagamentos.some(p => p.id === id)) return out(s, [perguntaPag(s, cfg)]);
       return avancar({ ...s, pagamento: id, troco: usaTroco(cfg, id) ? undefined : "" }, "pagamento");
     }
@@ -440,6 +531,9 @@ function passoBase(s, e, cfg) {
       if (esc === "troco:nao" || SEM_TROCO.has(t)) return avancar({ ...s, troco: "" }, "troco");
       if (SIM.has(t)) return out(s, [txt(T(cfg, "trocoQuanto"))]);
       if (String(e.texto || "").trim().length > v["troco.max"]) return out(s, [txt(T(cfg, "trocoSoValor")), perguntaTroco(cfg)]);
+      // BUG-36/37: "-50" e "300 ou 500" não viram troco: pede um valor só
+      if (/(^|\s)-\d|^-\s*\d/.test(t)) return out(s, [txt(T(cfg, "trocoSoValor")), perguntaTroco(cfg)]);
+      if ((t.replace(/r\$|reais|real/g, " ").match(/\d[\d.,]*/g) || []).length > 1) return out(s, [txt(T(cfg, "trocoUmValor")), perguntaTroco(cfg)]);
       const val = valorTroco(t);
       if (!(val > 0)) return out(s, [perguntaTroco(cfg)]);          // texto sem valor não vira troco
       const tot = total(s, cfg);
@@ -457,8 +551,8 @@ function passoBase(s, e, cfg) {
       return avancar({ ...s, nomeCliente: nome }, "nome"); // chave nova no resumo: o mesmo resumo confirmado 2 vezes gera 1 pedido
     }
     case "confirmar":
-      if (esc === "corrigir" || t === "corrigir" || NAO.has(t)) return out({ ...s, etapa: "corrigir" }, [perguntaCorrigir(cfg)]);
-      if (esc === "ok" || SIM.has(t) || t === "confirmar" || t === "confirmo") {
+      if (esc === "corrigir" || tp === "corrigir" || NAO.has(t) || NAO.has(tp)) return out({ ...s, etapa: "corrigir" }, [perguntaCorrigir(cfg)]);
+      if (esc === "ok" || confirma(tp)) {
         if (pendencia(s, cfg)) return irConfirmar(s); // BUG-01: nunca cria pedido incompleto
         const h = situacao(cfg, agora);
         if (!h.aberto && !aceitaAgendado(cfg)) return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "fechouNoMeio", varsHorario(h)))]);

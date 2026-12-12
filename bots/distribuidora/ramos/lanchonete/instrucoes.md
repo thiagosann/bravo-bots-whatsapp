@@ -98,7 +98,7 @@ Itens do cardápio vêm da config do cliente (`produtos`). Observações e a esc
 ## Repasse para humano
 
 Reclamação, pedido especial, encomenda grande e alergia ou restrição de saúde vão para uma pessoa da equipe. O botão "Falar com atendente" fica
-sempre na lista do cardápio. As frases valem quando a mensagem é só a frase (sem acento, maiúscula ou pontuação).
+sempre na lista do cardápio. As frases valem quando a mensagem é a frase ou uma mensagem curta (até 60 caracteres) que a contém ("tenho alergia a camarão"); sem acento, maiúscula ou pontuação.
 
 - palavras: atendente, humano, pessoa, gerente
 - frases: reclamação, quero reclamar, quero fazer uma reclamação, pedido errado, veio errado, pedido atrasado, pedido especial, encomenda, quero fazer uma encomenda, pedido para festa, alergia, tenho alergia, sou alérgico, sou alérgica, intolerância, restrição alimentar

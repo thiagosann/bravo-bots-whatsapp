@@ -131,7 +131,7 @@ test("N-20: teto por cliente/dia e por contato/dia: acima dele a API não é cha
     for (let i = 0; i < 3; i++) await post(de, T(FRASE + " " + i));
     assert.equal(chamadas, 2, "contato: no máximo 2 por dia");
     const r = await post(de, T(FRASE));
-    assert.match(texto(r.cliente[0]), /Não encontrei/, "roteiro normal");
+    assert.match(texto(r.cliente[0]), /Temos mais de uma opção/, "roteiro normal (BUG-32: oferece gás e água)");
     const outro = novoCliente();
     await post(outro, T("oi"));
     await post(outro, T(FRASE)); await post(outro, T(FRASE + "!"));

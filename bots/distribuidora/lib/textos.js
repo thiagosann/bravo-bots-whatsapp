@@ -9,6 +9,13 @@ export const TEXTOS_PADRAO = {
   // BUG-03: a equipe não pôde ser avisada (sem número configurado ou a Meta recusou): nada de prometer
   atendenteSemAviso: "Certo! Seu pedido de atendimento ficou registrado para a nossa equipe, que responde por aqui assim que possível. 🙋\nSe quiser voltar ao pedido pelo robô, mande *menu*.",
   cancelado: "Pedido cancelado. Quando quiser, é só mandar *oi*. 👍",
+  // BUG-40: "cancelar" depois do pedido confirmado. {n} = número do pedido.
+  // pedidoCancelado: o pedido ainda estava "novo" e foi cancelado de fato (painel em Cancelado, equipe avisada).
+  // cancelarSaiu: já tinha saído; o robô não cancela sozinho, a equipe é avisada e fala com o cliente.
+  // nadaCancelar: não há pedido recente que ainda dê para cancelar.
+  pedidoCancelado: "❌ Pedido *#{n}* cancelado. Quando quiser, é só mandar *oi*. 👍",
+  cancelarSaiu: "Seu pedido *#{n}* já saiu para entrega, então não consigo cancelar por aqui. Passei o seu pedido de cancelamento para a nossa equipe, que fala com você por aqui assim que possível. 🙋",
+  nadaCancelar: "Não encontrei um pedido em andamento para cancelar. Para fazer um pedido, mande *oi*.",
   // horário: {quando} = hoje/amanhã/dia da semana, {hora} = HH:MM, {sufixo} = " (amanhã)" etc. quando não é hoje
   fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode pedir agora: o pedido será entregue a partir das {hora}{sufixo}.",
   fechadoSemPedido: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Mande uma mensagem a partir desse horário. 🙂",
@@ -59,10 +66,14 @@ export const TEXTOS_PADRAO = {
   // Respostas de validação das etapas. {max} limite; {valor}/{total} em R$; {texto} o que o cliente escreveu
   produtoAmbiguo: "Temos mais de uma opção para *{texto}*. Qual você quer?",
   qtdInvalida: "Me diga a quantidade em número, de 1 a {max}.",
+  // BUG-34/35: "2,5", "1.5" ou "-1" na quantidade
+  qtdInteira: "A quantidade tem de ser um número inteiro, de 1 a {max} (sem vírgula, ponto ou sinal de menos).",
   enderecoIncompleto: "Preciso do endereço completo: *rua, número e bairro*. Ou mande a localização 📍.",
   enderecoLongo: "Escreva só *rua, número e bairro*.",
   trocoQuanto: "Para quanto é o troco? Escreva o valor (ex.: 200).",
   trocoSoValor: "Escreva só o valor do troco (ex.: 200).",
+  // BUG-37: dois valores no troco ("300 ou 500")
+  trocoUmValor: "Escreva um valor só para o troco (ex.: 200).",
   trocoExato: "*{valor}* é o valor exato do total, então não precisa de troco. Toque em Não preciso ou escreva um valor maior.",
   trocoMenor: "O total é *{total}*. Para quanto é o troco? Escreva um valor maior que o total, ou toque em Não preciso.",
   faltaTroco: "Falta dizer se precisa de troco.",
@@ -100,6 +111,7 @@ export const PADROES_ATENDIMENTO = {
     statusSaiu: "✅ Seu pedido *#{n}* está pronto para retirada!",
     statusEntregue: "✅ Pedido *#{n}* retirado. Obrigado pela preferência! Para pedir de novo, é só mandar *oi*.",
     painelSaiu: "Pronto para retirar", painelEntregue: "Retirado",
+    cancelarSaiu: "Seu pedido *#{n}* já está pronto, então não consigo cancelar por aqui. Passei o seu pedido de cancelamento para a nossa equipe, que fala com você por aqui assim que possível. 🙋",
     confirmacao: "✅ Pedido *#{n}* recebido! Avisamos por aqui quando estiver pronto para retirar.",
     confirmacaoAgendado: "✅ Pedido *#{n}* recebido! Estamos fechados agora: ele será preparado a partir das {agendado}.",
     fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode pedir agora: o pedido será preparado a partir das {hora}{sufixo}.",
@@ -118,6 +130,9 @@ export const PADROES_ATENDIMENTO = {
     equipeTitulo: "📅 *NOVO PEDIDO DE AGENDAMENTO #{n}*",
     confirmacaoNovo: "Para outro agendamento, é só mandar *oi*.",
     cancelado: "Atendimento cancelado. Quando quiser, é só mandar *oi*. 👍",
+    pedidoCancelado: "❌ Agendamento *#{n}* cancelado. Quando quiser, é só mandar *oi*. 👍",
+    cancelarSaiu: "Seu agendamento *#{n}* já foi confirmado pela equipe, então não consigo cancelar por aqui. Passei o seu pedido de cancelamento para a nossa equipe, que fala com você por aqui assim que possível. 🙋",
+    nadaCancelar: "Não encontrei um agendamento em andamento para cancelar. Para começar, mande *oi*.",
   },
   solicitacao: {
     avisoPrivacidade: AVISO_NEUTRO, ...APAGAR_NEUTRO,
@@ -133,6 +148,9 @@ export const PADROES_ATENDIMENTO = {
     equipeTitulo: "📋 *NOVA SOLICITAÇÃO #{n}*",
     confirmacaoNovo: "Para uma nova solicitação, é só mandar *oi*.",
     cancelado: "Atendimento cancelado. Quando quiser, é só mandar *oi*. 👍",
+    pedidoCancelado: "❌ Solicitação *#{n}* cancelada. Quando quiser, é só mandar *oi*. 👍",
+    cancelarSaiu: "Sua solicitação *#{n}* já está em andamento, então não consigo cancelar por aqui. Passei o seu pedido de cancelamento para a nossa equipe, que fala com você por aqui assim que possível. 🙋",
+    nadaCancelar: "Não encontrei uma solicitação em andamento para cancelar. Para começar, mande *oi*.",
   },
 };
 // Nome do status "novo" em "cadê meu pedido" (os outros vêm dos rótulos do painel)
@@ -145,7 +163,7 @@ export const MARCADORES = {
   avisoPrivacidade: ["dias", "contato", "link"], apagarFeito: ["n"], apagarPendente: ["pedidos"],
   statusSaiu: ["n"], statusEntregue: ["n"], produtoNaoAchado: ["texto"], longoDemais: ["oque", "max"], statusPedido: ["n", "status"],
   limitePedidos: ["n"], perguntaQtd: ["produto", "preco"], perguntaMais: ["itens"], perguntaPagamento: ["total", "entrega"],
-  perguntaNomePerfil: ["nome"], produtoAmbiguo: ["texto"], qtdInvalida: ["max"], trocoExato: ["valor"], trocoMenor: ["total"],
+  perguntaNomePerfil: ["nome"], produtoAmbiguo: ["texto"], qtdInvalida: ["max"], qtdInteira: ["max"], pedidoCancelado: ["n"], cancelarSaiu: ["n"], trocoExato: ["valor"], trocoMenor: ["total"],
   trocoNaoServe: ["total", "troco"], respostaCurta: ["min"], confirmacao: ["n", "previsao"], confirmacaoAgendado: ["n", "agendado"], equipeTitulo: ["n"],
 };
 export const marcadoresDe = (chave) => ["loja", ...(Object.hasOwn(MARCADORES, chave) ? MARCADORES[chave] : [])];

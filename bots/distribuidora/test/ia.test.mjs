@@ -31,7 +31,7 @@ test("IA desligada (padrão): nenhuma chamada e o roteiro responde como sempre",
   await post(de, T("oi"));
   const r = await post(de, T(FRASE));
   assert.equal(chamadas.length, 0);
-  assert.match(texto(r.cliente[0]), /Não encontrei "quero 2 botijões e uma água grande"/, "mesmo texto de antes");
+  assert.match(texto(r.cliente[0]), /Temos mais de uma opção para \*quero 2 botijões e uma água grande\*/, "mesmo texto de antes (BUG-32: o roteiro oferece os produtos achados palavra a palavra)");
 });
 
 test("IA ligada (fetch simulado): extrai itens do catálogo, o roteiro segue perguntando e confirmando", async () => {
@@ -87,7 +87,7 @@ test("IA ligada: timeout, erro HTTP, recusa e JSON ruim caem em silêncio para o
     const de = novoCliente();
     await post(de, T("oi"));
     const r = await post(de, T(FRASE));
-    assert.match(texto(r.cliente[0]), /Não encontrei "quero 2 botijões e uma água grande"/, "timeout = roteiro normal");
+    assert.match(texto(r.cliente[0]), /Temos mais de uma opção para \*quero 2 botijões e uma água grande\*/, "timeout = roteiro normal");
     assert.equal((await store.getSessao(de)).etapa, "produto");
 
     for (const ruim of [
@@ -99,7 +99,7 @@ test("IA ligada: timeout, erro HTTP, recusa e JSON ruim caem em silêncio para o
     // JSON válido sem nada útil: roteiro normal
     resposta = ok({ intencao: "outro", itens: [] });
     const r2 = fluxo.passo({ etapa: "produto", itens: [] }, { de: "1", texto: FRASE, ia: await interpretar(FRASE, cfg) }, cfg);
-    assert.match(r2.respostas[0].texto, /Não encontrei/);
+    assert.match(r2.respostas[0].texto, /Temos mais de uma opção/); // BUG-32: roteiro normal oferece gás e água
   } finally { desligar(); }
 });
 

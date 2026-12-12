@@ -98,8 +98,9 @@ Etapas do ramo de pedidos (precisam de produtos/pagamentos na config do cliente)
 ## Repasse para humano
 
 <!--
-Quando chamar uma pessoa. "palavras": a mensagem é só a palavra (ou "quero falar com o/a ..."). "frases": a mensagem
-inteira. "escolhas": opção de uma escolha da Triagem que passa direto para a equipe (ex.: assunto = Reclamação).
+Quando chamar uma pessoa. "palavras": a mensagem é só a palavra, "quero falar com o/a ...", ou frase curta (até 60
+caracteres) com pedido ("preciso de um atendente", "atendente por favor"). "frases": a mensagem inteira ou uma mensagem
+curta que a contém. "escolhas": opção de uma escolha da Triagem que passa direto para a equipe (ex.: assunto = Reclamação).
 -->
 - palavras: atendente, humano, pessoa
 

@@ -130,7 +130,15 @@ do motor (`lib/textos.js`). Os textos das etapas não ficam aqui, e sim na Triag
 | `semPedido` | | `limiteMensagens` | |
 | `limitePedidos` | `{n}` | `naoEntendi` | |
 | `ajuda` | | `painelSaiu` (rótulo, até 24) | |
-| `painelEntregue` (rótulo, até 24) | | | |
+| `painelEntregue` (rótulo, até 24) | | `qtdInteira` | `{max}` |
+| `pedidoCancelado` | `{n}` | `trocoUmValor` | |
+| `cancelarSaiu` | `{n}` | `nadaCancelar` | |
+
+Chaves novas da 0.8.1: `qtdInteira` (quantidade "2,5" ou "-1", BUG-34/35), `trocoUmValor` (troco "300 ou 500", BUG-37; o
+"-50" usa `trocoSoValor`, BUG-36) e as três do "cancelar" depois do pedido confirmado (BUG-40): `pedidoCancelado` (o pedido
+estava "novo" e foi cancelado de fato: painel em Cancelado, equipe avisada), `cancelarSaiu` (já tinha saído: o robô não
+cancela, marca o pedido no painel e avisa a equipe, que fala com o cliente) e `nadaCancelar` (sem pedido recente que ainda dê
+para cancelar). `agendamento` e `solicitacao` têm versões próprias das três; `retirada`, de `cancelarSaiu`.
 
 `{loja}` vale em todas. Qualquer outro marcador fora da coluna = erro na carga (BUG-22).
 
@@ -167,7 +175,8 @@ Prioridade de um texto: `textos` da config > MD do bot > **padrão do tipo de at
 
 Fora do `entrega`, também mudam `apagarPergunta`, `apagarFeito`, `apagarPendente` (sem "endereço"), `confirmacao`,
 `confirmacaoAgendado` e `fechadoAgendado` (sem "entregue"); `agendamento` e `solicitacao` mudam ainda `statusPedido`,
-`semPedido`, `equipeTitulo`, `confirmacaoNovo` e `cancelado`. O que o bot escrever na `## Mensagens` continua valendo por cima.
+`semPedido`, `equipeTitulo`, `confirmacaoNovo`, `cancelado`, `pedidoCancelado`, `cancelarSaiu` e `nadaCancelar`
+(`retirada` muda `cancelarSaiu`). O que o bot escrever na `## Mensagens` continua valendo por cima.
 
 ### 3.5 `## Triagem` (obrigatória): as perguntas, em ordem
 
@@ -238,9 +247,13 @@ Os limites das perguntas genéricas ficam nos atributos delas (`min`, `max`, `fo
 
 | Chave | Gatilho |
 |---|---|
-| `- palavras: atendente, humano, pessoa` | a mensagem é só a palavra, ou "quero falar com o/a/um ..." |
-| `- frases: falar com o dono, reclamação` | a mensagem inteira é a frase (sem acento, maiúscula ou pontuação) |
+| `- palavras: atendente, humano, pessoa` | a mensagem é só a palavra, ou "quero falar com o/a/um ..."; ou, em mensagem curta (até 60 caracteres), a palavra vem depois de um pedido ("preciso de um atendente", "me passa pra um atendente", "pode chamar uma pessoa") ou seguida só de cortesia ("atendente por favor", "atendente urgente") |
+| `- frases: falar com o dono, reclamação` | a mensagem inteira é a frase, ou uma mensagem curta (até 60 caracteres) que contém a frase como palavras inteiras ("tenho alergia a camarão") |
 | `- escolhas: urgencia = Sim, é urgente` | o cliente escolheu essa opção dessa escolha (várias: separar com `;`) |
+
+Tudo comparado sem acento, maiúscula, pontuação ou emoji ("Atendente!!", "atendente 🙏"; BUG-39/42/43). Texto acima de 60
+caracteres que só cita a palavra não chama ninguém, e a palavra solta no meio de um nome ou endereço também não ("Maria
+Pessoa", "Rua Pessoa Anta, 120"): por isso uma frase curta e específica é melhor gatilho que uma palavra comum.
 
 Precisa de pelo menos `palavras` ou `frases` (o cliente sempre tem de conseguir chamar uma pessoa). O botão "Falar com
 atendente" da lista de produtos continua existindo. O repasse é o do núcleo: avisa a equipe com o link da conversa, o
