@@ -204,6 +204,7 @@ async function postPainel(request) {
   if (!p) return new Response("Pedido não encontrado", { status: 404 });
   if (!(PROXIMOS[p.status] || []).includes(novo)) return new Response("Mudança de status não permitida", { status: 409 });
   p.status = novo; p.atualizadoEm = new Date().toISOString(); await st.salvarPedido(p);
+  if (novo === "cancelado") await st.descontarCancelado(p).catch(err => log("historico_falhou", { cliente: slug, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "aviso"));
   // avisa o cliente (só funciona dentro da janela de 24 h da Meta; falha só vai para o log)
   const chave = { saiu: "statusSaiu", entregue: "statusEntregue" }[novo];
   if (chave && p.telefone) {

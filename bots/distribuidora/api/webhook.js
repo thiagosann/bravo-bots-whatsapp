@@ -143,6 +143,8 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
   }
   await registrar(ctx, () => st.registrarEntrada(e.de, { nome: e.nome, texto: e.registro || e.texto, wamid: e.id }));
   const s = await st.getSessao(e.de);
+  // histórico do admin: conversa nova = mensagem sem sessão aberta (sessão vence em 2 h). Só o número; nunca atrapalha.
+  if (!s && !reprocessar) await st.somarHistorico("conversas").catch(err => log("historico_falhou", { cliente: ctx.slug, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "aviso"));
   e.novoContato = !s && await st.novoContato(e.de);         // 1ª mensagem do contato: aviso de privacidade
   e.expirou = !s && !e.novoContato && await st.sessaoExpirou(e.de); // tinha pedido em andamento e a sessão venceu
   // IA opcional (desligada por padrão): só texto livre que o roteiro não resolve sozinho; falha = roteiro normal.

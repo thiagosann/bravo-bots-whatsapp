@@ -3,6 +3,7 @@
 // VERCEL_ENV=production) sem Redis, todo comando lança erro `redis_ausente` (N-1 de docs/seguranca.md).
 import crypto from "node:crypto";
 import { hojeISO, relogio, somaDias } from "./tempo.js";
+import { log } from "./log.js";
 
 const redisUrl = () => process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || "";
 const redisToken = () => process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || "";
@@ -51,6 +52,7 @@ function memCmd([c, k, ...a]) {
   if (c === "EXISTS") return [k, ...a].filter(x => mem.has(x)).length;
   if (c === "MGET") return [k, ...a].map(x => (mem.has(x) && typeof mem.get(x) === "string" ? mem.get(x) : null));
   if (c === "INCR") { const v = Number(mem.get(k) || 0) + 1; mem.set(k, String(v)); return v; }
+  if (c === "INCRBY" || c === "DECRBY" || c === "DECR") { const d = c === "DECR" ? -1 : (c === "DECRBY" ? -1 : 1) * Number(a[0]); const v = Number(mem.get(k) || 0) + d; mem.set(k, String(v)); return v; }
   if (c === "LPUSH") { const l = lista(); l.unshift(...a.map(String)); mem.set(k, l); return l.length; }
   if (c === "LLEN") return lista().length;
   if (c === "LRANGE") { const l = lista(); const fim = Number(a[1]) < 0 ? l.length + Number(a[1]) + 1 : Number(a[1]) + 1; return l.slice(Number(a[0]), fim); }
@@ -85,6 +87,9 @@ const RANK = { enviada: 1, entregue: 2, lida: 3, falhou: 4 };
 const agoraMs = () => relogio.agora().getTime();
 const minutoAtual = () => Math.floor(agoraMs() / 60000);
 const SLUG_OK = /^[a-z0-9][a-z0-9-]{0,40}$/;
+// Histórico do admin: contadores diários (só números) com prazo de 30 dias, criados já com o prazo (SET 0 EX NX + soma).
+export const HIST_DIAS = 30, HIST_TTL = HIST_DIAS * 86400;
+const centavos = (v) => Math.max(0, Math.round(Number(v || 0) * 100)) || 0;
 const ANONIMO = { nomeCliente: "", telefone: "", endereco: "", referencia: "", local: null, mapa: "", troco: "" };
 
 /**
@@ -235,6 +240,13 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
         await cmd("LPUSH", k(`c:${p.telefone}:p`), String(n));
         await cmd("EXPIRE", k(`c:${p.telefone}:p`), String(RET));
       }
+      // histórico do admin (dia da entrega, como no painel) e "último pedido" (só número e hora). Falha aqui não desfaz o
+      // pedido (já gravado): só vai para o log. 5 comandos num pipeline.
+      try {
+        const hp = k(`h:${dia}:pedidos`), hc = k(`h:${dia}:centavos`), T = String(HIST_TTL);
+        await pipe([["SET", hp, "0", "EX", T, "NX"], ["INCR", hp], ["SET", hc, "0", "EX", T, "NX"], ["INCRBY", hc, String(centavos(ped.total))],
+          ["SET", k("ult_pedido"), JSON.stringify({ n, em: agoraMs() }), "EX", String(90 * 86400)]]);
+      } catch (err) { log("historico_falhou", { cliente: slug, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "aviso"); }
       return ped;
     },
     async getPedido(n) { const v = await cmd("GET", k(`p:${n}`)); return v ? JSON.parse(v) : null; },
@@ -312,6 +324,32 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     },
 
     // ---------- admin (só agregados: nenhum dado pessoal sai daqui) ----------
+    // Contador diário do histórico (ex.: "conversas" = atendimento iniciado sem sessão aberta). 2 comandos.
+    async somarHistorico(nome, dia = st.hoje()) { const ch = k(`h:${dia}:${nome}`); await pipe([["SET", ch, "0", "EX", String(HIST_TTL), "NX"], ["INCR", ch]]); },
+    // Pedido cancelado pelo painel: sai do histórico do dia dele (só se o contador do dia ainda existe). 1 a 3 comandos.
+    async descontarCancelado(p) {
+      if (!p?.dia) return false;
+      const hp = k(`h:${p.dia}:pedidos`), hc = k(`h:${p.dia}:centavos`);
+      if (!(await cmd("EXISTS", hp))) return false;
+      await pipe([["DECR", hp], ["DECRBY", hc, String(centavos(p.total))]]);
+      return true;
+    },
+    // Histórico para /admin/clientes/<slug>: os últimos `dias` dias (do mais antigo para hoje) com pedidos e total (dia da
+    // entrega, sem cancelados pelo painel), conversas novas e avisos que falharam, + último pedido {n, em} e último webhook.
+    // Custo: 1 MGET (4 chaves por dia + 2). Só números: nenhuma chave lida aqui tem dado pessoal.
+    async historicoAdmin(dias = 14) {
+      const n = Math.min(HIST_DIAS, Math.max(1, Number(dias) || 14));
+      const hoje = st.hoje(), ds = Array.from({ length: n }, (_, i) => somaDias(hoje, i - n + 1));
+      const vs = (await cmd("MGET", ...ds.flatMap(d => [k(`h:${d}:pedidos`), k(`h:${d}:centavos`), k(`h:${d}:conversas`), k(`f:${d}:aviso_falhou`)]),
+        k("ult_pedido"), k("ult_webhook"))) || [];
+      const num = (v) => Math.max(0, Number(v) || 0);
+      let ult = null;
+      try { const j = JSON.parse(vs[4 * n] || "null"); if (Number.isInteger(j?.n) && Number.isFinite(j?.em)) ult = { n: j.n, em: j.em }; } catch {}
+      return {
+        dias: ds.map((dia, i) => ({ dia, pedidos: num(vs[4 * i]), total: num(vs[4 * i + 1]) / 100, conversas: num(vs[4 * i + 2]), avisosFalhos: num(vs[4 * i + 3]) })),
+        ultimoPedido: ult, ultimoWebhook: Number(vs[4 * n + 1] || 0) || null,
+      };
+    },
     // Carimbo "o webhook recebeu mensagem deste número" (hora, sem nada do contato). 90 dias.
     async carimbarWebhook() { await cmd("SET", k("ult_webhook"), String(agoraMs()), "EX", String(90 * 86400)); },
     async ultimoWebhook() { return Number((await cmd("GET", k("ult_webhook"))) || 0) || null; },
