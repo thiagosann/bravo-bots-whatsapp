@@ -1,5 +1,6 @@
 # Segurança, privacidade e políticas (seguranca-bots)
 
+**Revisão da noite de 12/12/2026 (sistema já com variáveis): seção 9 (achados N-28 a N-32, regra de segredo exposto R-1 a R-9, revisão dos ramos e do admin novos); checklist da seção 7 atualizado.**
 **Terceira revisão em 2026-12-06 (seção 1.2.2: MD/parser, IA, admin, registro, saúde, deploy; achados N-17 a N-27; checklist final na seção 7). Rodada final do dev-bots no mesmo dia: situação de N-17 a N-27 na seção 1.2.3 (versão 0.7.0, 202 testes, deploy `dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ`).** Segunda revisão, 2026-12-01, sobre o motor multi-cliente de `bots/distribuidora/` (api/, lib/, clientes/, scripts/, vercel.json, .vercelignore, public/) e sobre o deploy em https://bot-distribuidora-teste.vercel.app. Nenhum código foi alterado: as correções abaixo são propostas. `npm test`: 80 testes passando (Node 22 local). **Atualização de 2026-12-02 (dev-bots): situação de cada achado em 1.2.1.**
 Regra: sem fonte oficial, o item fica [A CONFIRMAR]. Nada aqui é parecer jurídico.
 Linhas citadas (arquivo:linha) são de `bots/distribuidora/`.
@@ -164,7 +165,7 @@ painéis presentes. Nenhuma senha foi tentada.
 
 ## 2. Inventário de segredos
 
-Atualização do motor multi-cliente: as variáveis por cliente têm nome `WA_PHONE_ID__<SLUG>`, `WA_TOKEN__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (o cliente `distribuidora-teste` aceita os nomes legados `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE` **e** os novos `*__DISTRIBUIDORA_TESTE`; vale o novo se existirem os dois; o checklist do admin mostra ✅ para qualquer um dos dois e diz qual está em uso; D2, `docs/clientes.md` §2). Na tabela abaixo, `WHATSAPP_PHONE_ID`, `PAINEL_SENHA`, `DISTRIBUIDORA_WA` e `PIX_CHAVE` valem também para os nomes novos de cada cliente. `WHATSAPP_TOKEN` é o token geral usado quando o cliente não tem o seu (`lib/clientes.js:178`); `VERIFY_TOKEN`, `APP_SECRET` e o Redis são únicos do deploy. O `PIX_CHAVE` é lido por `ctx.pixChave()` (`lib/clientes.js:181`), não existe `lib/catalogo.js`. Variáveis ainda não colocadas no deploy de teste (webhook 503).
+Atualização do motor multi-cliente: as variáveis por cliente têm nome `WA_PHONE_ID__<SLUG>`, `WA_TOKEN__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>` (o cliente `distribuidora-teste` aceita os nomes legados `WHATSAPP_PHONE_ID`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `PIX_CHAVE` **e** os novos `*__DISTRIBUIDORA_TESTE`; vale o novo se existirem os dois; o checklist do admin mostra ✅ para qualquer um dos dois e diz qual está em uso; D2, `docs/clientes.md` §2). Na tabela abaixo, `WHATSAPP_PHONE_ID`, `PAINEL_SENHA`, `DISTRIBUIDORA_WA` e `PIX_CHAVE` valem também para os nomes novos de cada cliente. `WHATSAPP_TOKEN` é o token geral usado quando o cliente não tem o seu (`lib/clientes.js:178`); `VERIFY_TOKEN`, `APP_SECRET` e o Redis são únicos do deploy. O `PIX_CHAVE` é lido por `ctx.pixChave()` (`lib/clientes.js:181`), não existe `lib/catalogo.js`. Em 2026-12-12 as variáveis `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `APP_SECRET`, `VERIFY_TOKEN`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `ADMIN_SENHA` e o Redis (`KV_*`) estão colocadas no projeto de teste (Production, Sensitive); o webhook responde 401 sem assinatura.
 
 Regra geral: todos ficam só nas variáveis de ambiente da Vercel (projeto do cliente). Quem cola é o Thiago. Nunca em arquivo, commit, diário, chat ou print. Se alguém colar um segredo em qualquer lugar: avisar, não usar, pedir revogação imediata.
 
@@ -322,34 +323,36 @@ Nada entra sem decisão do Caio e sem passar pela frente Plataforma. Repositóri
 - **Decisões necessárias do Caio:** escopo do bot (só triagem/horário/agendamento, sem conteúdo de caso), local de armazenamento, retenção, quem é controlador, mensagens permitidas, contrato com operador.
 - Meta: a política de "serviços profissionais" tem requisitos próprios [A CONFIRMAR].
 
-## 7. Checklist final "antes do primeiro cliente real" (atualizado em 2026-12-06)
+## 7. Checklist final "antes do primeiro cliente real" (atualizado em 2026-12-12)
 
-Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, decisão); **[E]** = a equipe faz (dev-bots, qa-bots, arquiteto-bots, seguranca-bots). Marcar cada item com data e responsável no diário. Nada vai para cliente real sem o OK do Thiago registrado em `docs/decisoes.md` (regra 2 do CLAUDE.md).
+Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, decisão); **[E]** = a equipe faz (dev-bots, qa-bots, arquiteto-bots, seguranca-bots). Marcar cada item com data e responsável no diário. Nada vai para cliente real sem o OK do Thiago registrado em `docs/decisoes.md` (regra 2 do CLAUDE.md). `[x]` = feito; `[~]` = parcial (diz o que falta).
 
 **A. Meta e conta (todas [T])**
 - [ ] [T] Resposta por escrito da Meta ou de um parceiro oficial sobre vender gás GLP e água no WhatsApp [A CONFIRMAR]; plano B decidido (P0)
-- [ ] [T] Empresa verificada no Gerenciador de Negócios; número próprio (não o de teste)
-- [ ] [T] Usuário do Sistema com token permanente e permissões mínimas, um por cliente se o controlador for diferente (N-5)
-- [ ] [T] Colar na Vercel: `WHATSAPP_TOKEN` (ou `WA_TOKEN__<SLUG>`), `APP_SECRET`, `VERIFY_TOKEN`, Redis, `ADMIN_SENHA`, `WA_PHONE_ID__<SLUG>`, `EQUIPE_WA__<SLUG>`, `PAINEL_SENHA__<SLUG>`, `PIX_CHAVE__<SLUG>`; marcar como Sensitive se o plano permitir [A CONFIRMAR]
-- [ ] [T] Senhas (`ADMIN_SENHA` e cada `PAINEL_SENHA__*`) com 32+ caracteres aleatórios, todas **diferentes entre si** (N-19), datas de rotação anotadas
+- [ ] [T] **Envio liberado:** erro 130497 (saída para o Brasil bloqueada, sem causa visível no WhatsApp Manager, diário 06/12) resolvido por chamado à Meta ou pelo número próprio. Sem isso o bot recebe e não responde. Ao abrir chamado: mandar só WABA ID, Phone Number ID, código do erro e `fbtrace_id`; nunca token, `APP_SECRET` nem print de Configuração da API (R-1, seção 9.2)
+- [x] [T] App Meta "Bravo Bots Teste" criado; webhook verificado e `messages` assinado (06/12). Número de teste +1 555 629 4285, 3 de 5 destinatários
+- [ ] [T] Empresa verificada no Gerenciador de Negócios (hoje "não verificado"); **número próprio** (chip novo, sem WhatsApp instalado) registrado na Cloud API, nome de exibição aprovado
+- [ ] [T] **Token permanente:** Usuário do Sistema (employee, só o ativo da conta WhatsApp), permissões `whatsapp_business_messaging` (+ `whatsapp_business_management` só se gerenciar modelos pela API), expiração escolhida e anotada, um por cliente se o controlador for diferente (N-5). Hoje `WHATSAPP_TOKEN` é temporário (~24 h [A CONFIRMAR]) e o bot fica mudo quando expira
+- [x] [T] Variáveis na Vercel (Production, Sensitive): `WHATSAPP_TOKEN` (temporário, trocado após o incidente de 06/12), `WHATSAPP_PHONE_ID` (nome legado), `APP_SECRET`, `VERIFY_TOKEN`, `DISTRIBUIDORA_WA`, `PAINEL_SENHA`, `ADMIN_SENHA`, Redis `KV_*` (só nomes conferidos). Verificado no ar em 12/12: POST sem assinatura = 401
+- [ ] [T] `PIX_CHAVE`, `WA_*__<SLUG>` do cliente real; senhas (`ADMIN_SENHA` e cada `PAINEL_SENHA`) com 32+ caracteres aleatórios, **diferentes entre si** (N-19). Abrir `/admin` uma vez logado e conferir que o item "Senhas diferentes" e o tamanho estão verdes (a equipe nunca vê o valor)
+- [ ] [T] Remover do projeto Vercel as variáveis do Redis que o código não usa (`KV_URL`, `KV_REDIS_URL`, `KV_REST_API_READ_ONLY_TOKEN`; o código lê só `KV_REST_API_URL` e `KV_REST_API_TOKEN`, `lib/store.js:7-8`) se a integração permitir [A CONFIRMAR se a Vercel as recria]
 - [ ] [T] Modelo de mensagem de aviso aprovado na Meta (4 parâmetros) e política de privacidade informada no app [A CONFIRMAR]
-- [ ] [T] Duplo fator em Meta, Vercel, Upstash, GitHub e Anthropic; secret scanning ligado no GitHub
+- [ ] [T] Duplo fator em Meta, Vercel, Upstash, GitHub e Anthropic; secret scanning e push protection ligados no GitHub (repositório hoje sem segredo: varredura de 12/12, ver 9.2)
+- [ ] [T] Vercel Pro (uso comercial; Hobby é para uso pessoal [A CONFIRMAR em vercel.com/legal/terms]); preview deployments sem variáveis de Production e com proteção [A CONFIRMAR]
 
 **B. Código e testes**
 - [x] [E] Webhook falha fechado sem `APP_SECRET`; painel com comparação constante, limite e CSRF; logs sem dado pessoal; aviso e "apagar meus dados"; isolamento `t:<slug>:`; N-1, N-2, N-3, N-6, N-8, N-9, N-10, N-11, N-12, N-14, N-15 (rodadas anteriores)
-- [x] [E] Admin só com agregados, sem valor de variável, CSRF, limite, CSP com nonce (testado e conferido no ar)
-- [x] [E] **N-17** limite de tamanho e fim do ReDoS no parser do MD (dev-bots, 2026-12-06, 1.2.3)
-- [x] [E] **N-18** chaves de LGPD protegidas no MD e na config; aviso em mensagem própria (dev-bots, 2026-12-06; falta a regra de processo/CODEOWNERS)
-- [x] [E] **N-19** alerta e bloqueio de senha repetida (admin x painéis x entre clientes) (dev-bots, 2026-12-06)
+- [x] [E] Admin só com agregados, sem valor de variável, CSRF, limite, CSP com nonce (testado e conferido no ar, de novo em 12/12 com as variáveis colocadas)
+- [x] [E] N-17, N-18 (código), N-19, N-20, N-22, N-24, N-25 (log), N-26, N-27 a e b (dev-bots, 06/12, 1.2.3)
 - [ ] [E] N-7 `validarCliente` recusa cliente ativo em produção sem `privacidade.contato` e `link`
-- [x] [E] N-24 lista de bloqueio no `deploy-teste.mjs`; N-25 log `bot_invalido`/`cliente_invalido` com o slug e teste que carrega todos os ramos; N-26 `Object.hasOwn` (dev-bots, 2026-12-06)
-- [ ] [E] Conferir o deploy no ar depois de cada mudança (GET: 404 nos arquivos, 401 no admin e no painel, `/api/saude` 200) — feito para `dpl_FV1ZnR3gZT8mSi6aVCjYvLyPkgBJ` (1.2.3); repetir a cada deploy
-- [ ] [E] Apagamento testado ponta a ponta no ar com número de teste e dado fictício; QA roda o roteiro completo (`docs/testes/distribuidora.md`)
-- [ ] [E] Alerta ativo para falha de processamento (hoje só o painel e o admin mostram) e para bot inválido (N-25: hoje log `bot_invalido` com bot e cliente + admin)
+- [ ] [E] N-18 (processo): CODEOWNERS e OK do Thiago em `docs/decisoes.md` para mudança em `ramos/**` e `textos`
+- [ ] [E] N-28 a N-32 da seção 9 (alerta de token expirado, regra de varredura de segredos, requisitos das páginas novas do admin, perguntas de saúde nos ramos)
+- [ ] [E] Conferir o deploy no ar depois de cada mudança (GET: 404 nos arquivos, 401 no admin e no painel, `/api/saude` 200); feito em 12/12 para 0.7.0; repetir a cada deploy
+- [ ] [E] Apagamento testado ponta a ponta no ar com número de teste e dado fictício; QA roda o roteiro completo (`docs/testes/distribuidora.md`). Hoje a saída está bloqueada (130497), então só dá para testar o que não depende de resposta
+- [ ] [E] Alerta ativo para falha de processamento, bot inválido (N-25) e token vencido (N-28); hoje só painel, admin e log
 
 **C. IA (só se for ligar; hoje está desligada e deve ficar assim até tudo abaixo)**
-- [x] [E] N-20 teto por cliente/dia, por contato/dia, disjuntor, contadores no admin, teste "acima do limite não chama a API" (dev-bots, 2026-12-06)
-- [ ] [E] N-22 sem IA em repetição/reprocesso (**feito**, 2026-12-06); limite de 10 unidades/3 itens e teste de que nenhum caminho da IA cria pedido sem "Confirmar" (pendentes)
+- [ ] [E] N-22 limite de 10 unidades/3 itens e teste de que nenhum caminho da IA cria pedido sem "Confirmar"
 - [ ] [E] N-21 (d) mascarar número longo e e-mail antes de enviar; aviso de privacidade com a frase da IA
 - [ ] [T] Aprovar o custo mensal e criar chave Anthropic exclusiva com limite de gasto no console [A CONFIRMAR onde]; colar `ANTHROPIC_API_KEY` e `IA_ATIVA=1`
 - [ ] [T] Incluir a Anthropic como suboperador no contrato (N-21); advogado avalia transferência internacional
@@ -357,17 +360,18 @@ Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, deci
 - [ ] [T] Só então `ia: { ativa: true }` no cliente (OK registrado em `docs/decisoes.md`)
 
 **D. LGPD e contrato (todas [T], com advogado)**
-- [ ] [T] Contrato/termo de tratamento de dados com a distribuidora (finalidade, dados, retenção, subprocessadores: Meta, Vercel, Upstash, Anthropic se ligada; incidente; devolução)
+- [ ] [T] Contrato/termo de tratamento de dados com a distribuidora (finalidade, dados, retenção, subprocessadores: Meta, Vercel, Upstash, Anthropic se ligada; incidente; devolução). **Advogado ainda não contratado**
 - [ ] [T] Controlador, contato do responsável (`privacidade.contato`) e encarregado definidos; página da política publicada (`privacidade.link`)
 - [ ] [T] `retencaoDias` e janela de `?dia=` / máscara do telefone no painel decididos com a distribuidora
 - [ ] [T] Token Meta próprio e banco/projeto separados por cliente de outro controlador, ou risco aceito por escrito (N-5)
-- [ ] [T] Região dos dados e transferência internacional avaliadas [A CONFIRMAR]; backups do Upstash e logs da Vercel verificados
-- [ ] [T] Plano de incidente escrito (quem avisa quem; prazo da ANPD [A CONFIRMAR])
+- [ ] [T] Região dos dados (Upstash está em iad1, EUA) e transferência internacional avaliadas [A CONFIRMAR]; backups do Upstash e logs da Vercel verificados
+- [ ] [T] Plano de incidente escrito (quem avisa quem; prazo da ANPD [A CONFIRMAR]); inclui a regra de segredo exposto (9.2)
+- [ ] [T] Dados de teste (conversas do celular do Thiago e do WhatsApp da Bravo Home no Redis): apagar com "apagar meus dados" ou limpar o banco antes do 1º cliente real
 
 **E. Operação**
-- [ ] [T] Custos aprovados (Vercel comercial, Upstash, Meta, Anthropic se ligada) [valores A CONFIRMAR]
+- [ ] [T] Custos aprovados (Vercel Pro, Upstash, Meta, Anthropic se ligada) [valores A CONFIRMAR]
 - [ ] [T] Equipe da distribuidora treinada: senha do painel, atendimento humano, "apagar dados"; número de teste e celulares cadastrados só no teste
-- [ ] [E] Revisão trimestral desta lista e rotação de senhas a cada 90 dias
+- [ ] [E] Revisão trimestral desta lista e rotação de senhas e tokens a cada 90 dias (ou antes, conforme a expiração do token)
 
 **Escritório Caio Medeiros:** fora desta lista; nada entra sem decisão do Caio (seção 6).
 
@@ -380,3 +384,128 @@ Legenda: **[T]** = só o Thiago pode fazer (credencial, contrato, dinheiro, deci
 6. Decidir retenção, janela de dias e máscara de telefone no painel, limites por contato, banco/token por cliente (N-5).
 7. Aprovar custos (Vercel comercial, Upstash, Meta).
 8. Caio: qualquer decisão sobre o escritório.
+
+9. (12/12) Número próprio e resolver o 130497; token permanente de Usuário do Sistema; remover variáveis KV não usadas; limpar dados de teste antes do 1º cliente; aprovar as regras R-1 a R-9 (seção 9.2); contratar advogado; Vercel Pro.
+
+## 9. Revisão da noite 12/12 (seguranca-bots, 2026-12-12)
+
+Escopo: versão 0.7.0 no ar (`https://bot-distribuidora-teste.vercel.app`) agora com variáveis; incidente do token; entregas paralelas da noite. Nenhum código alterado. Teste no ar só com poucas requisições simples; **nenhuma senha real foi tentada** (2 senhas inventadas, 1 em `/admin` e 1 em `/painel/distribuidora-teste`; sem força bruta). Não foi enviada nenhuma requisição assinada (não tenho nem devo ter o `APP_SECRET`).
+
+### 9.1 O que mudou com as variáveis colocadas
+
+**Conferido no ar (12/12, GET e POST simples)**
+
+| Requisição | Antes (06/12) | Agora (12/12) | Avaliação |
+|---|---|---|---|
+| `GET /api/saude` | 200 | 200 `{"ok":true,"versao":"0.7.0","commit":null}`, `no-store` | ok |
+| `GET /api/webhook` token errado | 403 | 403 | ok |
+| `POST /api/webhook` sem assinatura | 503 | **401 "bad signature"** | esperado: `APP_SECRET` ativo, falha fechado |
+| `POST /api/webhook` assinatura inválida (`sha256=00`) | 503 | 401 | ok |
+| `OPTIONS` e `PUT /api/webhook` | n/t | 405 | ok |
+| `/admin`, `/api/admin?p=bots`, `POST /admin/novo-cliente` sem senha | 401 | 401 | ok |
+| `/painel/distribuidora-teste`, `/painel/nao-existe`, `/painel/distribuidora-teste/conversas` | 401 | 401 (mesmo corpo de 17 bytes) | ok, sem enumeração |
+| Senha errada inventada (1x admin, 1x painel) | n/t | 401, 17 bytes, igual a "sem senha" | ok |
+| `/painel` | 404 | 404 sem nome de cliente | ok |
+| `/lib/store.js`, `/ramos/gas-agua/instrucoes.md`, `/.env` | 404 | 404 | ok |
+
+Cabeçalhos presentes em todas as respostas: `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy`, `X-Robots-Tag: noindex, nofollow`, HSTS (`max-age=63072000; includeSubDomains; preload`), CSP (`frame-ancestors 'none'; base-uri 'none'` nas rotas comuns; `default-src 'none'` nos painéis; admin com nonce por resposta), `Cache-Control: no-store` nos painéis e no `/api/saude`. Observações menores: (a) 403/401/404 do webhook e 404 de arquivos saem com `Cache-Control: public, max-age=0, must-revalidate` (sem dado, aceitável); (b) o `realm` do Basic auth do painel repete o slug do caminho (`Painel nao-existe`), igual para slug real e falso, então não enumera; confirmar que o slug é filtrado por `[a-z0-9-]` antes de ir ao cabeçalho (o teste N-10 cobre, reconferir se mudarem a rota).
+
+**Não testável por mim** (exige senha ou assinatura): respostas 200 do admin e dos painéis, CSRF com sessão, resposta do webhook a mensagem assinada. Ficam cobertas pelos 202 testes automáticos; uma conferência manual do Thiago basta (checklist 7-A).
+
+**O que muda agora que o sistema está configurado**
+
+| Id | Prio | Achado | Ação |
+|---|---|---|---|
+| N-28 | P2 | **Token temporário vence e o bot fica mudo sem alerta.** `WHATSAPP_TOKEN` temporário dura ~24 h [A CONFIRMAR]; depois, todo envio falha (`envio_cliente_falhou`, `enviarSemQuebrar` engole o erro e o webhook responde 200), a Meta não reenvia, pedidos podem ser gravados sem confirmação ao cliente e o aviso à equipe vira `aviso_falhou`. Hoje o envio já está bloqueado por 130497, o que mascararia o problema | [E] contar `envio_falhou` por código no dia e mostrar no `/admin` como alerta vermelho (códigos de autenticação da Meta, [A CONFIRMAR em error-codes oficiais]); [T] token permanente antes de qualquer cliente |
+| N-29 | P2 | **Dados reais de teste já estão no Redis.** Com o webhook processando, nome do perfil, telefone e texto do celular do Thiago e do WhatsApp da Bravo Home ficam em Upstash (Free, iad1, EUA) por até 90 dias. É dado de pessoas reais, ainda que da própria Bravo | [T] só cadastrar destinatários da Bravo; não dar o número de teste a terceiros; ao fim do teste, "apagar meus dados" de cada número e limpar o banco antes do 1º cliente real |
+| N-30 | P2 | **Variáveis do Redis sobrando.** A integração criou `KV_URL`, `KV_REDIS_URL` (com credencial de escrita completa) e `KV_REST_API_READ_ONLY_TOKEN`; o código só lê `KV_REST_API_URL` e `KV_REST_API_TOKEN` (`lib/store.js:7-8`). Cada credencial a mais aumenta o estrago de um vazamento (print, log, painel da Vercel aberto) | [T] remover as não usadas se a Vercel permitir [A CONFIRMAR se a integração as recria]; todas já estão como Sensitive |
+| N-13 (atualização) | P3 | Com o admin respondendo 200, o limite de 10 erros em 15 min por IP vale também para a **senha certa** (429): o Thiago pode se bloquear por 15 min digitando errado, e quem estiver atrás do mesmo NAT também. Sem log de login bem-sucedido | aceito no teste; para produção, log `admin_login` (sem IP) e contador de 429 no `/admin` |
+| OBS | P3 | Senha < 20 caracteres em produção = 503 "senha fraca" mesmo para quem acerta; senha repetida = 503 (N-19). Se o admin ou um painel responder 503 depois da troca de senha, é isso e não falha da Vercel | [T] conferir tamanho no checklist do `/admin` |
+| OBS | P3 | Variáveis estão só em **Production**: deploy de Preview (ramo, PR) não tem `APP_SECRET`, então o webhook falha fechado (503); ok. Se um dia colarem as variáveis também em Preview, URLs de preview passam a aceitar o webhook e abrir painéis com a mesma senha | [T] manter só Production; proteção de preview [A CONFIRMAR em vercel.com/docs/deployment-protection] |
+| OBS | info | O erro 130497 não é incidente de segurança. Não contornar por BSP/"serviço de aluguel de número" não verificado, nem aceitar pedido de suporte para enviar token ou acesso ao app; usar só os canais oficiais da Meta | [T] |
+
+### 9.2 Incidente do token exposto (06/12): revisão e regra de processo
+
+**O que houve (diário 06/12 21:04):** num print da tela de webhook da Meta, o `WHATSAPP_TOKEN` apareceu inteiro, colado por engano no campo "Verificar token". O valor não foi copiado para arquivo, commit ou diário. O Thiago gerou token novo, atualizou `WHATSAPP_TOKEN` e `VERIFY_TOKEN` na Vercel e republicou.
+
+**Avaliação**
+- Causa raiz: campo errado (um token de acesso colado onde vai o verify token) somado a print da tela com o valor visível. Não foi falha de código.
+- Impacto: token **temporário** (~24 h [A CONFIRMAR]); já venceu (passaram 6 dias), então o risco do valor antigo está encerrado **se** a validade for essa. Pendência de registro: onde o print circulou (chat com a equipe, ferramenta externa, galeria do celular, nuvem) [A CONFIRMAR com o Thiago]; apagar de onde for possível. Gerar token novo no painel da Meta pode não invalidar o anterior até ele vencer [A CONFIRMAR em developers.facebook.com]; por isso o prazo curto do temporário era a proteção.
+- Varredura de 12/12: nenhum token (padrão `EAA...`), chave de IA, GitHub ou AWS no repositório, no histórico (`git log -S`) nem no diário.
+- O que correu bem: quem viu avisou, não usou, pediu a troca e registrou sem o valor (regra 1 do CLAUDE.md funcionou).
+- O que faltou: regra escrita sobre prints, token de duração longa tinha de ser de usuário do sistema (revogável), e conferência de uso indevido não foi registrada.
+
+**Regras de processo propostas (R-1 a R-9)** — o Thiago aprova; depois entram no `docs/passo-a-passo-thiago.md` e no CLAUDE.md da frente
+
+| Id | Regra |
+|---|---|
+| R-1 | **Nunca tirar print, gravar ou compartilhar tela** de: "Configuração da API" / "API Setup" (mostra o token temporário), Configurações do app > Básico (App Secret), geração de token de Usuário do Sistema, Vercel > Environment Variables com "Show" aberto, painel do Upstash (token REST), e qualquer campo onde um segredo foi colado. Para pedir ajuda, mostrar só a tela de resultado (status, mensagem de erro). |
+| R-2 | **Antes de enviar um print, olhar o print inteiro.** Segredo visível (mesmo parcial) = recortar ou refazer. Tokens da Meta costumam começar com "EAA" [A CONFIRMAR formato; não é garantia]. |
+| R-3 | **Segredo só vai da fonte para o campo da Vercel.** Nunca passa por chat, e-mail, notas, WhatsApp ou Claude-Inbox. Conferir o rótulo do campo antes de colar: "Verificar token" (webhook) não é o token de acesso. |
+| R-4 | **Token temporário só para o 1º teste do dia.** Qualquer uso contínuo = token de Usuário do Sistema, só o ativo necessário (menor privilégio), com expiração definida e anotada; rotação a cada 60–90 dias conforme a expiração escolhida, e na saída de alguém. |
+| R-5 | **Resposta a exposição (até 1 hora):** (1) avisar a equipe; (2) revogar: temporário, gerar novo e conferir se o antigo parou [A CONFIRMAR]; usuário do sistema, "Revogar token" no Gerenciador de Negócios; `APP_SECRET`, redefinir no app; senha, trocar; (3) atualizar a Vercel e republicar; (4) conferir uso indevido: mensagens enviadas e gasto no WhatsApp Manager, logs da Vercel (`assinatura_invalida`, `envio_falhou`); (5) registrar ERRO no diário **sem o valor, nem parcial**; (6) apagar o print/mensagem de onde der, mas tratar o segredo como queimado. |
+| R-6 | **Quem vir um segredo** (print, chat, arquivo): não copiar, não repetir, não usar, avisar e pedir revogação (reforça a regra 1 do CLAUDE.md). Prints são dado sensível e não vão para ferramenta externa. |
+| R-7 | **Suporte da Meta ou de parceiro:** mandar só WABA ID, Phone Number ID, código do erro e `fbtrace_id`. Nunca token, `APP_SECRET`, senha nem acesso ao app. |
+| R-8 | **Varredura automática (proposta [E], sem custo):** ligar secret scanning e push protection no GitHub [T]; `npm run varredura` que procura padrões de segredo nos arquivos e no `diario/` antes de cada commit; registrar a varredura do histórico a cada rodada (feita em 12/12). |
+| R-9 | **Revisão após incidente:** em até 1 dia, registrar causa, impacto e regra nova (este item é o registro do incidente de 06/12). |
+
+Item de checklist (7-A): "Nenhum segredo em print, chat ou arquivo; token permanente de Usuário do Sistema com data de expiração anotada; última varredura de segredos (data)". Entra também na revisão trimestral.
+
+### 9.3 Entregas paralelas da noite: critérios de revisão
+
+**Estado no momento desta revisão:** o `git pull` de 12/12 trouxe só diário e roadmap (`d0c132d`); as entregas da noite estavam **no diretório de trabalho, ainda sem commit** (`lib/admin.js`, `lib/store.js`, `api/painel.js`, `api/webhook.js`, `ramos/lanchonete/`, `ramos/salao-barbearia/`, `ramos/loja/`). Li esses arquivos como estavam; o que o dev-bots mudar depois exige nova conferência. Ainda **não existe** a rota `/admin/bots/<id>` em `api/admin.js` nem o rewrite em `vercel.json` (só a função `secoesBot`), então a parte de tela não pôde ser revisada.
+
+**A. Páginas novas do admin (MD renderizado, histórico)**
+
+| Id | Prio | Requisito | Por quê |
+|---|---|---|---|
+| N-31 | P1 | MD renderizado no admin: escapar **todo** HTML antes de converter (sem HTML cru, sem `<script>`, `<img>`, `<iframe>`); links só `https:` e `mailto:` (nunca `javascript:` ou `data:`), com `rel="noopener noreferrer"`; sem imagem remota; sem `innerHTML` com texto não escapado; manter a CSP com nonce (`default-src 'none'`, `img-src 'none'`); limite de tamanho (o parser já recusa > 64 KB e linha > 2000) e de profundidade de listas; conversão sem regex com retrocesso (N-17). Testes com `<script>alert(1)</script>`, `[x](javascript:alert(1))`, `<img src=x onerror=...>` e 100 mil espaços | O MD vem de commit (equipe) hoje, mas amanhã pode vir do Claude-Inbox/Muse (`inbox/`), que é entrada não confiável |
+| N-31 | P1 | Rotas novas passam pelas mesmas funções de `api/admin.js`: Basic auth em tempo constante, limite de senha, 401 idêntico, CSRF em POST, sem aceitar o slug do cliente como credencial. Nada de rota nova fora de `/admin/*` e `api/admin.js` (rewrite em `vercel.json`) | Cada rota sem a checagem vira porta aberta |
+| N-31 | P1 | **"Histórico" tem de ser só metadado ou agregado**: versões do MD (data, hash, autor), alterações de configuração e série diária de contadores (pedidos, falhas) são aceitáveis. Se for histórico de **conversas ou pedidos** (telefone, nome, endereço, texto), **viola o modelo da seção 3.5** ("admin só agrega"): precisa decisão do Thiago, máscara do telefone, retenção própria, e continuar só no painel de cada cliente (senha do cliente) | A senha do admin é da Bravo e não do controlador dos dados; o admin vendo dado pessoal mistura clientes |
+| N-31 | P2 | O admin não exibe valor de variável, `phoneId`, celular da equipe, chave Pix nem preço do cliente na página do MD; "histórico" não guarda texto digitado por cliente final. Ampliar os testes `admin.test.mjs` para varrer as novas telas atrás de telefone, nome, endereço e dos valores falsos de variável | Mantém a prova de 06/12 |
+| P3 | | Se houver edição do MD pelo admin (não há hoje; gerar config não grava nada), ela vira escrita e exige: CSRF, registro de quem mudou, OK do Thiago para `ramos/**` (N-18, CODEOWNERS) e nenhum caminho que grave direto em produção sem passar por `npm test` | Escrita no admin muda o risco |
+
+**B. Os 3 modelos de ramo — LGPD e políticas da Meta**
+
+Fonte lida em 2026-12-12: WhatsApp Business Messaging Policy, `https://whatsappbusiness.com/policy` (lida por ferramenta que resume a página; **não é leitura integral**, e a página de Commerce Policy `https://whatsappbusiness.com/policy/commerce-policy` segue dando 404, então a lista exata de produtos/serviços restritos continua **[A CONFIRMAR]** em developers.facebook.com/facebook.com/policies). Do que a política diz: é proibido pedir ou compartilhar número completo de cartão, de conta financeira e documentos de identificação pessoais ou outros identificadores sensíveis; empresa precisa de avisos e consentimentos necessários e de política de privacidade publicada; proibidos armas de fogo, tabaco, drogas (prescrição e recreativas), produtos adultos, namoro, marketing multinível, crédito de curto prazo, "independentemente de licença"; **álcool, medicamentos sem receita e jogos online são verticais regulados**: só em países listados, só na plataforma de negócios e nunca para menores de 18 [A CONFIRMAR se o Brasil está na lista]; envio de informação de saúde/telemedicina é restrito onde a regulação proíbe; opt-in por categoria.
+
+| Ramo | O que coleta (esperado) | Risco LGPD | Risco Meta | Regra para a equipe |
+|---|---|---|---|---|
+| **Lanchonete** | nome, telefone, endereço ou retirada, itens, pagamento, troco | **Dado de saúde** se o bot perguntar alergia, intolerância, restrição alimentar ligada à pessoa (art. 5º II e art. 11) [A CONFIRMAR com advogado]; observação livre também recebe isso | **Bebida alcoólica** no cardápio = vertical regulada (só países listados, só maior de 18, sem verificação de idade pelo bot) [A CONFIRMAR]; promoção/cupom fora da janela exige modelo e opt-in | **Não perguntar alergia.** Se o negócio precisar, tratar como item do cardápio ("sem glúten", "sem lactose") e o aviso de "observação" dizer para não enviar dado de saúde. Sem álcool no catálogo do bot até decisão do Thiago com a Meta |
+| **Salão/barbearia** | nome, telefone, serviço, data e hora, profissional | Agenda recorrente forma perfil de hábitos (reter pouco); campo "observações" recebe alergia, gravidez, condição de pele, tratamento (saúde, sensível); **criança**: nome e dados de menor exigem cuidado (art. 14, melhor interesse e consentimento de um dos pais) | Procedimento estético invasivo (toxina, preenchimento, micropigmentação) pode ser tratado como serviço de saúde [A CONFIRMAR]; lembrete de horário fora da janela de 24 h = modelo `utility` aprovado e opt-in; "volte sempre" é marketing (opt-in separado) | Não perguntar histórico de saúde nem idade; para criança, pedir o nome do responsável; `retencaoDias` menor (sugestão 30 [T]); lembrete só com opt-in registrado e modelo aprovado; ficar nos serviços de beleza comuns |
+| **Loja** | nome, telefone, endereço, itens, pagamento; troca/devolução com nº do pedido | CPF para nota, chave Pix para reembolso e dados de cartão são dados financeiros/identificadores: **não pedir no bot** (a política da Meta proíbe cartão e conta completos e IDs; CPF [A CONFIRMAR]); foto de documento ou comprovante com dados bancários | **Categoria do produto manda**: armas, tabaco, drogas, adulto, medicamento, suplemento e cosmético de saúde, falsificado/réplica, animais [A CONFIRMAR lista oficial] podem vetar o número inteiro | Cadastrar a categoria do negócio antes de ativar; nota fiscal e reembolso fora do WhatsApp; bot ignora mídia e diz para não enviar documentos |
+
+Regras comuns aos 3 ramos (valem para qualquer bot novo):
+1. A seção "Proibido" do MD é orientação, **não filtro** (N-26): o campo livre (`pergunta`, referência, observação) aceita qualquer coisa; por isso o texto do pedido deve avisar "não envie dados de saúde, documentos ou senhas" e o painel mostra o texto com `esc()`.
+2. Cada `pergunta` livre nova é uma coleta nova: listar no aviso de privacidade e no contrato; nada de CPF, documento, cartão, saúde, religião, orientação sexual, dado de criança além do mínimo.
+3. `atendimento` correto (entrega, retirada, agendamento, solicitação) para o aviso de privacidade e "apagar meus dados" fazerem sentido (D7); `avisoPrivacidade`, `apagar*` só com os marcadores obrigatórios (N-18).
+4. Dados fictícios nos modelos: nenhum nome, telefone, endereço, preço ou Pix reais; `status: teste` até o OK do Thiago (`producao` só com o OK em `docs/decisoes.md`).
+5. Bot novo só entra em cliente real depois de: este quadro revisado, QA, e consulta [A CONFIRMAR] à Meta se a categoria do negócio é permitida.
+
+**Resultado da conferência (arquivos lidos em 12/12, sem commit):**
+
+*Admin (histórico e página do bot)*
+- **Histórico: aprovado como agregado.** `historicoAdmin`, `somarHistorico` e `descontarCancelado` (`lib/store.js`) guardam só contadores por dia (`h:<dia>:pedidos|centavos|conversas`), criados com prazo de 30 dias (`SET 0 EX NX` + soma), mais `ult_pedido` (`{n, em}`, sem pessoa). Nenhuma chave nova tem telefone, nome ou texto; a leitura é 1 `MGET`. Fica dentro do modelo da seção 3.5. Pontos: (a) o total em R$ por dia é dado comercial do cliente (já aceito para quem tem `ADMIN_SENHA`); (b) o contador "conversas" é gravado no webhook antes do aviso de privacidade e do apagamento, sem dado pessoal, sem efeito em "apagar meus dados"; (c) `DECR` pode deixar o contador abaixo de zero, mas a leitura limita a 0 (`num()`); (d) falha de histórico só vira log `historico_falhou` com código, sem derrubar pedido. Incluir `h:` no inventário de chaves da seção 4.4 (retenção 30 dias, sem dado pessoal).
+- **"MD renderizado": desenho seguro.** `secoesBot` (`lib/admin.js`) **não converte Markdown em HTML**: devolve seções de texto simples (tom, triagem, dados, validações, repasse, proibido, mensagens, instruções da IA) e o comentário diz que quem desenha escapa tudo. É a melhor opção (sem renderizador de MD, sem `javascript:`). Condições para aprovar (N-31): a tela usar `esc()` em **todo** campo (inclusive `detalhes`, `texto`, listas de palavras, mensagens) e quebra de linha por CSS (`white-space: pre-wrap`), sem `innerHTML`; rota protegida pela mesma `autorizado`/limite/401 idêntico; mostrar só o texto efetivo do bot, nunca `process.env` nem a config do cliente; teste com `<script>` e `<img onerror>` dentro de um MD de teste, e o teste existente que varre as telas atrás de telefone, nome, endereço e valores de variável ampliado para a página nova. Um `ramos/_*/` de teste fica fora do deploy (`.vercelignore`), então a página só lista bots empacotados.
+- Busca, filtro e ordenação de `/admin/clientes` (`lerFiltros`, `filtrarClientes`): parâmetros viram valores de lista fechada ou texto de até 60 caracteres usado só em `includes`; sem regex dinâmica; sem ReDoS. A tela precisa escapar o valor de `busca` ao devolvê-lo no campo (reflexão); conferir quando a rota estiver pronta.
+
+*Ramos (arquivos lidos)*
+| Ramo | Aprovado | Ressalvas (LGPD e Meta) |
+|---|---|---|
+| Lanchonete (`atendimento: entrega`) | Aviso de privacidade correto (nome, telefone, pedido, endereço se entrega); `apagar*` com marcadores; "Proibido" já veta CPF, documento, cartão, saúde e **bebida alcoólica** (vertical regulada da Meta, seção 5) | **P2 contradição:** "Proibido" diz "dar orientação sobre alergia: anotar como observação", e a pergunta `observacao` é livre ("sem cebola, ..."): o cliente vai escrever alergia (dado de saúde, art. 5º II) e o bot a grava no pedido, no painel e no aviso à equipe, apesar de o "Proibido" vetar dado de saúde. Ajustar: a pergunta e o aviso dizem "não escreva dados de saúde; para alergia fale com a equipe (*atendente*)"; palavras como alergia/intolerância/celíaco levam a `atendente` em vez de gravar [E]; texto final com advogado [T]. Aviso de privacidade deve citar "observações do pedido" |
+| Salão/barbearia (`agendamento`) | Sem endereço, sem pagamento, sem CPF; aviso já diz "Não pedimos documento nem dado de saúde"; "Proibido" veta saúde, foto, menor sem responsável, "horário marcado" (evita promessa); histórico não é lembrete (sem mensagem ativa, sem opt-in necessário hoje) | **P2:** "se o cliente contar algo assim, não registrar" **não é cumprível**: `registrarEntrada` grava todo texto recebido no histórico de conversas (30 dias [conferir]) e o campo `preferencia` (120 caracteres) é livre; "Proibido" é orientação, não filtro (N-26). Trocar a promessa por "o profissional conversa no atendimento" sem afirmar que não foi registrado, e avisar na pergunta: "não conte dados de saúde por aqui". **Criança:** `nome` = "quem vai ser atendido" pode ser menor; trocar para "nome de quem está pedindo" e deixar o atendido para a conversa humana [E] (art. 14). **Meta:** manter só serviços de beleza comuns; estética invasiva e produtos de saúde [A CONFIRMAR] fora do catálogo. Lembrete automático de horário (futuro) = modelo `utility` aprovado + opt-in registrado (seção 5) |
+| Loja (`solicitacao`, orçamento) | Melhor desenho dos três: não coleta endereço nem pagamento; "Proibido" veta CPF, CNPJ, documento, endereço completo, cartão, saúde; vende "produto controlado ou proibido" fica de fora; troca, devolução e nota fiscal vão para o vendedor | **P2:** o vendedor "pede na conversa" endereço, CPF/CNPJ para nota: essa parte acontece no WhatsApp e o histórico do painel guarda tudo por 30 dias; acordar com o cliente que documento não deve ser enviado pelo chat (política da Meta proíbe pedir IDs e dados financeiros completos [A CONFIRMAR regra exata]) e usar canal próprio de nota fiscal. **Meta:** categorias de exemplo são material de construção (sem restrição conhecida); trocar a lista de `opcoes` para outra loja exige reler a lista de bens restritos [A CONFIRMAR] |
+
+Itens comuns confirmados: os 3 estão em `status: teste`, sem cliente, sem preço nem Pix no MD (ficam na config); `atendimento` declarado; os textos de LGPD mantêm `{dias}`, `{contato}`, `{link}` e "apagar meus dados" (N-18). Nenhum pede CPF, documento ou dado de cartão. Falta, para os 3: `docs/decisoes.md` com o OK do Thiago antes de qualquer cliente real e consulta [A CONFIRMAR] à Meta sobre a categoria do negócio.
+
+*Tabelas desta seção* — "Resultado" é parcial: o que o dev-bots alterar depois não foi visto.
+
+### 9.4 Resumo dos achados novos (N-28 a N-32)
+
+| Id | Prio | Resumo | Responsável |
+|---|---|---|---|
+| N-28 | P2 | Token temporário vence e o bot fica mudo sem alerta ativo | [E] alerta; [T] token permanente |
+| N-29 | P2 | Dado real de teste já está no Redis (US, 90 dias); limpar antes do 1º cliente | [T] |
+| N-30 | P2 | Variáveis do Redis não usadas (`KV_URL`, `KV_REDIS_URL`, read-only) ampliam o vazamento | [T] |
+| N-31 | P1 (antes de publicar) | Página do bot no admin: desenho aprovado (texto simples, sem converter MD); falta a rota, `esc()` em tudo, mesmas checagens e teste de escape; histórico aprovado (só contadores, 30 dias) | [E] |
+| N-32 | P2 | Ramos novos: lanchonete grava alergia como observação (contradiz o "Proibido"); salão promete "não registrar" saúde (o histórico registra tudo) e pergunta nome de quem é atendido (pode ser criança); loja deixa CPF/endereço para o vendedor no chat. Ajustar textos, palavras que levam a atendente, aviso | [E] texto; [T] advogado e consulta à Meta sobre categoria |
