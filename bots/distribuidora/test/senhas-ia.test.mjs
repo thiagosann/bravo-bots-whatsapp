@@ -18,7 +18,8 @@ const B = { ...structuredClone(cfg), slug: "loja-b", nome: "Loja B",
 clientes.CLIENTES.push(B);
 Object.assign(process.env, { WA_PHONE_ID__LOJA_B: "780", EQUIPE_WA__LOJA_B: "5588944440000", PAINEL_SENHA__LOJA_B: SENHA_B });
 const painel = (slug, senha) => pn.GET(new Request(`${HOST}/painel/${slug}`, { headers: { ...basic(senha), ...novoIp() } }));
-const admin = (senha, caminho = "/admin") => adm.GET(new Request(HOST + caminho, { headers: { ...basic(senha), ...novoIp() } }));
+// o resumo do admin fica 60 s em cache (N-27 c): estes testes leem números que acabaram de mudar, então limpam antes
+const admin = (senha, caminho = "/admin") => (adm._teste.limparCache(), adm.GET(new Request(HOST + caminho, { headers: { ...basic(senha), ...novoIp() } })));
 const comEnv = async (vars, fn) => {
   const antes = Object.fromEntries(Object.keys(vars).map(k => [k, process.env[k]]));
   Object.assign(process.env, vars);

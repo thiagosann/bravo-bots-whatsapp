@@ -2,6 +2,7 @@
 // Regra: variáveis de ambiente só são LIDAS para saber se existem (e o tamanho da senha); o valor nunca sai daqui.
 import { CLIENTES, validarCliente, conflitosEnv, senhasRepetidas, erroDoBot } from "./clientes.js";
 import { botPorId, ERROS_BOTS } from "./bots.js";
+import { CHAVE_DA_ETAPA, CHAVES_MENSAGEM, VALIDACOES_PADRAO, textoEfetivo } from "./instrucoes.js";
 
 export const MIN_SENHA = 20;
 export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
@@ -124,6 +125,61 @@ export function alertasCliente(cfg, resumo, env = process.env) {
   if (resumo?.contadores?.aviso_falhou) a.push(`avisos que falharam hoje: ${resumo.contadores.aviso_falhou}`);
   if (resumo?.falhasNaFila) a.push(`mensagens com erro na fila: ${resumo.falhasNaFila}`);
   return a;
+}
+
+// ---------- página do bot (/admin/bots/<id>) ----------
+const own = (o, k) => !!o && Object.hasOwn(o, k);
+const NOME_ATRIBUTO = { rotulo: "rótulo", min: "mínimo", max: "máximo", formato: "formato", erro: "erro", opcoes: "opções" };
+/**
+ * Instruções de um bot já lido pelo parser, em seções simples para a tela (só texto: quem desenha escapa tudo).
+ * Triagem na ordem do MD; etapa do motor sem texto no MD mostra o texto efetivo (padrão do tipo de atendimento ou do motor).
+ */
+export function secoesBot(bot) {
+  const etapas = Array.isArray(bot?.etapas) ? bot.etapas : [];
+  const triagem = etapas.map((e, i) => {
+    if (e?.tipo) {
+      const det = ["rotulo", "opcoes", "min", "max", "formato", "erro"].filter(a => e[a] != null && !(a === "rotulo" && e.rotulo === e.id))
+        .map(a => [NOME_ATRIBUTO[a], Array.isArray(e[a]) ? e[a].join(" | ") : String(e[a])]);
+      return { ordem: i + 1, id: String(e.id), tipo: e.tipo, texto: String(e.pergunta ?? ""), proprio: true, detalhes: det };
+    }
+    const chave = own(CHAVE_DA_ETAPA, e?.id) ? CHAVE_DA_ETAPA[e.id] : null;
+    const det = e?.id === "nome" && own(bot.mensagens, "perguntaNomePerfil") ? [["com_perfil", bot.mensagens.perguntaNomePerfil]] : [];
+    return { ordem: i + 1, id: String(e?.id ?? "?"), tipo: "motor", texto: chave ? String(textoEfetivo(bot, null, chave) ?? "") : "", proprio: !!chave && own(bot.mensagens, chave), detalhes: det };
+  });
+  const v = bot?.validacoes || {};
+  return {
+    tom: String(bot?.tom ?? ""),
+    triagem,
+    dados: (bot?.dados || []).map(d => ({ dado: String(d.dado), motivo: String(d.motivo ?? "") })),
+    validacoes: Object.keys(VALIDACOES_PADRAO).map(k => ({ chave: k, valor: own(v, k) ? v[k] : VALIDACOES_PADRAO[k], padrao: VALIDACOES_PADRAO[k] })),
+    repasse: { palavras: [...(bot?.repasse?.palavras || [])], frases: [...(bot?.repasse?.frases || [])],
+      escolhas: (bot?.repasse?.escolhas || []).map(x => `${String(x.etapa).replace(/^g:/, "")} = ${x.opcao}`) },
+    proibido: (bot?.proibido || []).map(String),
+    mensagens: CHAVES_MENSAGEM.filter(k => own(bot?.mensagens, k)).map(k => [k, String(bot.mensagens[k])]),
+    ia: String(bot?.instrucoesIA ?? ""),
+  };
+}
+
+// ---------- busca, filtro e ordenação de /admin/clientes (no servidor, pela query string) ----------
+export const ORDENS = { nome: "nome", pedidos: "pedidos hoje", webhook: "último webhook" };
+const normal = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** Lê os filtros da URL (valores inválidos viram "sem filtro"). */
+export function lerFiltros(params) {
+  const g = (k) => String(params?.get?.(k) ?? "").slice(0, 60).trim();
+  const bot = g("bot"), sit = g("situacao"), ordem = g("ordem");
+  return { busca: g("busca"), bot: SLUG_RE.test(bot) ? bot : "", situacao: own(NOME_SITUACAO, sit) ? sit : "", ordem: own(ORDENS, ordem) ? ordem : "nome" };
+}
+/**
+ * Filtra e ordena clientes. `resumos` = Map slug -> resumoAdmin (ou {erro}); sem número = vai para o fim.
+ * Ordem: nome (A-Z), pedidos hoje (maior primeiro), último webhook (mais recente primeiro); empate = nome.
+ */
+export function filtrarClientes(lista, f, resumos = new Map()) {
+  const b = normal(f?.busca);
+  const ult = (c) => { const r = resumos.get(c?.slug); return r && !r.erro ? Math.max(r.ultimoWebhook || 0, r.ultimaEntrada || 0) : -1; };
+  const ped = (c) => { const r = resumos.get(c?.slug); return r && !r.erro ? Number(r.pedidosHoje?.n || 0) : -1; };
+  const porNome = (x, y) => normal(x?.nome || x?.slug).localeCompare(normal(y?.nome || y?.slug)) || String(x?.slug).localeCompare(String(y?.slug));
+  const ord = f?.ordem === "pedidos" ? (x, y) => ped(y) - ped(x) || porNome(x, y) : f?.ordem === "webhook" ? (x, y) => ult(y) - ult(x) || porNome(x, y) : porNome;
+  return lista.filter(c => (!b || normal(c?.nome).includes(b) || normal(c?.slug).includes(b)) && (!f?.bot || c?.bot === f.bot) && (!f?.situacao || situacao(c) === f.situacao)).sort(ord);
 }
 
 // ---------- gerador de config (/admin/novo-cliente) ----------

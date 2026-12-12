@@ -10,6 +10,7 @@
     { "source": "/painel/:slug/conversas/:acao", "destination": "/api/conversas?c=:slug&a=:acao" },
     { "source": "/admin", "destination": "/api/admin" },
     { "source": "/admin/clientes/:slug", "destination": "/api/admin?p=clientes&c=:slug" },
+    { "source": "/admin/bots/:id", "destination": "/api/admin?p=bots&c=:id" },
     { "source": "/admin/:pagina", "destination": "/api/admin?p=:pagina" }
   ],
   "headers": [
