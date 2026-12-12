@@ -147,3 +147,8 @@
 - Textos novos (lib/textos.js, documentados em docs/instrucoes-bot.md §3.4): `pedidoCancelado`, `cancelarSaiu`, `nadaCancelar`, `qtdInteira`, `trocoUmValor` (+ versões por tipo de atendimento).
 - Resultado: npm test 382 testes, 380 ok, 0 falhas, 2 todo (OBS-07 troco por extenso e OBS-02 endereço sem número: PENDENTES, motivo no §10.4). 16 `todo` viraram testes normais; novo test/correcoes-081.test.mjs (18) + lanchonete BUG-43 em ramos-modelos. Mutação em 5 pontos (BUG-42, 44, 40, 43 frase, 43 limite): 5, 2, 4, 3 e 1 falhas; restaurado, verde. Suíte rodada 6 vezes seguidas sem falha (concorrência estável). 3 asserts da IA desligada ajustados: o roteiro agora oferece gás e água para "quero 2 botijões e uma água grande" em vez de "não encontrei".
 - Pendências: deploy no projeto de teste (próxima entrada).
+
+### 2026-12-12 01:22 — ENTREGA
+- O quê: deploy da v0.8.1 no projeto de TESTE (`npm run deploy:teste`: rodou a suíte, 380 ok / 0 falhas / 2 todo, e publicou). Deploy `dpl_486PFHuLVnXS37WEcQWDwJtefuNy`.
+- Conferido no ar (bot-distribuidora-teste.vercel.app): /api/saude = 0.8.1; webhook GET com token errado 403; POST sem assinatura 401; /admin, /admin/bots/gas-agua e /painel/distribuidora-teste 401 sem senha; package.json, lib/, clientes/, ramos/, test/, scripts/, vercel.json, .vercelignore e LEIA.md 404 (/api/webhook.js responde 403: é a própria função, sem código exposto). Nenhuma senha real usada; variáveis da Vercel não mexidas.
+- Pendências: roteiro rápido no celular (§10.3) para BUG-40/42/43 no número de teste; OBS-07 (troco por extenso) e OBS-02 aguardam decisão.
