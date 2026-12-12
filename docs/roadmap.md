@@ -33,7 +33,9 @@
 | 10 | Dados reais da distribuidora: catálogo, preços, horário, área, celulares da equipe | Thiago → equipe | cliente real |
 | 11 | OK explícito do Thiago para liberar (`status: "producao"`) | Thiago | cliente real |
 
-Do lado da equipe não há bloqueio de código. O que a equipe ainda pode adiantar: os itens abertos de `seguranca.md` (N-7 em produção, N-21/N-23 antes da IA), os bugs da rodada da noite em `testes/distribuidora.md` e o 2º ramo, quando o Thiago escolher entre os modelos de `docs/ramos-modelos.md`.
+Do lado da equipe não há bloqueio de código (v0.8.1 no ar em teste desde 12/12, 382 testes). Ainda dá para a equipe adiantar: N-7 em produção e N-21/N-23 antes da IA (`seguranca.md`); OBS-02 e troco por extenso (pedem decisão); limpar os dados de teste do Redis antes do 1º cliente (N-29); e o 2º ramo, quando o Thiago escolher entre os modelos de `docs/ramos-modelos.md` (lanchonete, salão/barbearia, loja; sugestão: lanchonete).
+
+**Decisões novas para o Thiago (12/12):** escolher o 2º ramo e um negócio piloto; aprovar as regras R-1 a R-9 de segredos (`seguranca.md` §9.2); apagar as 3 variáveis KV que o código não usa; regra do endereço sem número (OBS-02).
 
 ---
 

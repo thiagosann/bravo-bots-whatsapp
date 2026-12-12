@@ -152,3 +152,14 @@
 - O quê: deploy da v0.8.1 no projeto de TESTE (`npm run deploy:teste`: rodou a suíte, 380 ok / 0 falhas / 2 todo, e publicou). Deploy `dpl_486PFHuLVnXS37WEcQWDwJtefuNy`.
 - Conferido no ar (bot-distribuidora-teste.vercel.app): /api/saude = 0.8.1; webhook GET com token errado 403; POST sem assinatura 401; /admin, /admin/bots/gas-agua e /painel/distribuidora-teste 401 sem senha; package.json, lib/, clientes/, ramos/, test/, scripts/, vercel.json, .vercelignore e LEIA.md 404 (/api/webhook.js responde 403: é a própria função, sem código exposto). Nenhuma senha real usada; variáveis da Vercel não mexidas.
 - Pendências: roteiro rápido no celular (§10.3) para BUG-40/42/43 no número de teste; OBS-07 (troco por extenso) e OBS-02 aguardam decisão.
+
+### 2026-12-12 01:20 — ENTREGA (noite de tora)
+- Resultado: v0.8.1 no ar em teste (dpl_486PFHuLVnXS37WEcQWDwJtefuNy), 382 testes, 0 falhas, 2 todo (conferido por mim: /api/saude 0.8.1; admin, painel e página do bot 401; ramos/ 404; webhook sem assinatura 401).
+- Feito:
+  - admin/CRM 0.8.0 (página do bot com MD, bots sem cliente, histórico de 14 dias sem dado pessoal, filtros, cache);
+  - 3 modelos de 2º ramo sem ativar (lanchonete, salão/barbearia, loja) + docs/ramos-modelos.md;
+  - 128 testes de conversa novos (QA) e BUG-30 a BUG-44 corrigidos na 0.8.1;
+  - "apagar meus dados" cobre as respostas genéricas (N-33);
+  - revisão de segurança da noite (§9, N-28 a N-33, regras R-1 a R-9, checklist §7 atualizado);
+  - roadmap com o que falta para ir ao ar.
+- Pendências (Thiago): chip novo ou resposta da Meta ao 130497; escolher o 2º ramo; aprovar R-1 a R-9; apagar as 3 variáveis KV sem uso; limpar os dados de teste antes do 1º cliente; OBS-02; as já conhecidas (GLP, Vercel Pro, pagamento Meta, token permanente, modelo, advogado).
