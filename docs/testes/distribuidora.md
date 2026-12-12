@@ -635,3 +635,79 @@ D1 e D5 (`docs/passo-a-passo-thiago.md`) ficam com o `gerente-bots`.
 - **D5.** `docs/passo-a-passo-thiago.md`, seção "Integrar um cliente novo": a numeração 1 a 7 repete a das fases acima e as referências "passo 2" e "passo 9" ficam ambíguas.
 - **D6.** `docs/instrucoes-bot.md` §4 passo 6 manda "copiar `test/ramo-generico.test.mjs`" sem dizer que o teste já registra os bots da pasta `ramos/`; e o passo 7 manda `npm test` sem avisar do BUG-21. **RESOLVIDA**: passo 6 explica que todo bot de `ramos/` é validado sozinho pelo `npm test` e o que trocar na cópia do teste de roteiro; passo 7 registra que o BUG-21 foi resolvido.
 - **D7.** `docs/instrucoes-bot.md` §3.2 diz que marcadores são "trocados pelo motor" e não diz que um marcador errado fica literal (BUG-22); §4 não manda revisar `avisoPrivacidade`, `apagarPergunta`, `statusSaiu` e `statusEntregue` para bots sem entrega (BUG-23, BUG-24). **RESOLVIDA**: §3.2 diz que marcador errado é erro na carga (com os válidos), §3.4 traz os textos de LGPD protegidos e §3.4.1 os padrões por tipo; §4 passo 4 manda declarar `atendimento` e revisar esses textos.
+
+## 10. Rodada da noite 12/12: conversas extras (BUG-30 em diante)
+
+Responsável: `qa-bots`. Pedido do Thiago: endurecer a plataforma com mais testes de conversa, como um cliente real faria. Nenhum código de produção foi alterado nesta rodada: só testes novos e este registro.
+
+**Arquivos novos** (`bots/distribuidora/test/`): `conversa-extra1.test.mjs` (41 testes: voltar e corrigir cada campo, botão antigo fora de ordem, lote, dois clientes ao mesmo tempo, texto digitado), `conversa-extra2.test.mjs` (42: troco, endereço/CEP, localização, mensagens enormes, comandos globais em cada etapa), `conversa-extra3.test.mjs` (45: mensagem repetida, status fora de ordem, sessão expirada, cliente que some, meia-noite e fechamento, limites por contato, atendente assumido, mensagens da equipe, concorrência) e o apoio `ajuda-extra.mjs`. Total: **128 testes novos**, dos quais 110 verdes e **18 marcados `todo`** (bugs abaixo: a suíte não quebra, e o `todo` passa a "ok" quando o bug for corrigido, o que avisa para tirar a marca). Muitos testes percorrem as 9 etapas do roteiro ou vários formatos de texto, então os casos individuais passam de 400.
+
+Como rodar só esta rodada: `cd bots/distribuidora && node --test test/conversa-extra*.test.mjs`.
+
+### 10.1 Casos cobertos (resumo por tema)
+
+| Tema | Casos (todos automáticos) | Resultado |
+|---|---|---|
+| Vai-e-volta | "voltar" 8 vezes do resumo até o menu; refazer o pedido inteiro com outro produto; voltar entre dois produtos; Corrigir endereço, pagamento (dinheiro para Pix e Pix para dinheiro), nome e produtos (troco antigo deixa de servir); quatro correções seguidas; "voltar" dentro do Corrigir; Confirmar velho depois de corrigir | OK |
+| Botão antigo fora de ordem | 9 botões velhos na etapa do pagamento; "Confirmar" velho em 8 etapas anteriores ao resumo; pagamento velho depois do resumo; item de lista velho depois do pedido; ids inventados (`prod:fantasma`, `pag:bitcoin`, `q:99`) | OK |
+| Lote e simultâneos | 4 e 9 mensagens do mesmo cliente num envio; mesmo id dentro do lote; dois "Confirmar" no lote; dois clientes intercalados; 10 clientes em paralelo (números distintos, nenhum dado cruzado); aviso da equipe com o telefone certo | OK |
+| Texto em vez de botão | pedido inteiro só digitando; "pix ", "PIX", "DINHEIRO", "Cartão"; "ÁGUA", "agua", "GÁS"; cumprimentos com emoji; "SIM", " ok ", "Confirmar"; nome "Zé", "A", "1234", "😀"; referência com emoji; produto fora da lista; quantidades "0", "21", "abc", "03" | OK, exceto BUG-30 a BUG-35 |
+| Troco | "R$ 300", "300,00", "300.00", "300 reais", "troco para 300", "R$300,50", "1.000", "1,000"; recusa de 0, igual ao total, menor, texto e emoji; limite de 20 caracteres; troco some ao trocar para Pix | OK, exceto BUG-36, BUG-37 e OBS-07 |
+| Endereço e localização | CEP e complemento; só CEP, só número, uma palavra, cumprimento, "Rua 5"; 200/201 caracteres; várias linhas; localização em cada etapa (só vale no endereço); duas localizações; localização no Corrigir; só coordenadas; texto depois de localização | OK, exceto OBS-02 e BUG-41 |
+| Mensagens enormes | 5.000 e 100.000 caracteres em cada etapa (200, sessão pequena, resposta dentro de 4096); como 1ª mensagem; limites de nome (60/61) e referência (120/121); resumo do maior pedido possível cabe em 1024 | OK |
+| Comandos globais | menu, atendente, horário, ajuda, "cadê meu pedido", "apagar meus dados" (não e sim) e cancelar em cada uma das 9 etapas e no Corrigir; "voltar" depois do pedido; "cadê meu pedido" no meio de um 2º pedido | OK, exceto BUG-38 a BUG-43 |
+| Mensagem repetida | mesmo id em cada etapa (sem resposta, sessão igual); "oi" repetido; Confirmar repetido 10 min depois; duplo toque em cada botão; 3 Confirmar em paralelo; mesmo id em paralelo | OK |
+| Status de entrega | lida antes de entregue; entregue atrasado; mensagem nunca enviada; sem campos; falha repetida conta uma vez; status junto com mensagem no mesmo envio; status do número da equipe | OK |
+| Sessão expirada e cliente que some | expirada em cada etapa (botão da etapa seguinte, nunca cria pedido); "sim" no resumo expirado; endereço solto depois de expirar; aviso uma vez só; voltar 26 h depois (sem aviso de expirado nem privacidade repetida); atendente pedido e volta no dia seguinte | OK |
+| Meia-noite e fechamento | 23:50 (dia seguinte em UTC) agendado para 07:00 com o dia de Fortaleza; 00:05 "hoje às 07:00"; começa 19:58 e confirma 20:01; `aceitarAgendado:false`; sábado 20:30; domingo 11:59 e 12:00; "horário" às 19:59 e 20:00; virada 23:59 para 00:01 | OK |
+| Limites por contato | 30 por minuto (31ª avisa, 32ª ignora, próximo minuto volta); por contato; lote de 35; 300 por dia e dia seguinte; 5 pedidos por dia e dia seguinte; cancelados não contam | OK |
+| Atendente assumido | cliente escreve (texto, áudio, localização, "Confirmar" velho) em silêncio e sem criar pedido; "menu" devolve ao robô; conversa completa (assumir, responder 2 vezes, devolver, pedido novo); devolver com janela de 24 h fechada; apagar dados durante o atendimento; não lidas; trava de 10 min do aviso | OK, exceto BUG-44 (concorrência) |
+| Equipe | mensagens da equipe (7 tipos) ignoradas; lote misturado; cliente que cita o número da distribuidora | OK |
+
+### 10.2 BUGs novos (BUG-30 em diante)
+
+Gravidade como na seção 4: **importante** = corrigir antes de depender; **menor** = pode ir depois. Nenhum **bloqueia**. Todos têm teste `todo` (arquivo e nome entre parênteses). Como testar no número de teste da Meta: os passos abaixo funcionam do celular de teste (A) sem preparo; os de horário não dependem do celular.
+
+| Id | Gravidade | Resumo | Teste |
+|---|---|---|---|
+| BUG-30 | menor | Frase de pagamento ("no pix", "vou pagar em dinheiro") não escolhe a forma | extra1 |
+| BUG-31 | menor | Erro de digitação ("gaz", "agoa") não acha produto | extra1 |
+| BUG-32 | menor | Plural de apelido ("botijões", "galões") não acha produto | extra1 |
+| BUG-33 | menor | "Sim!", "ok.", "Sim, pode confirmar" não confirmam o resumo | extra1 |
+| BUG-34 | menor | Quantidade "2,5" ou "1.5" vira 2 e 1 sem avisar | extra1 |
+| BUG-35 | menor | Quantidade "-1" ou "-5" vira 1 e 5 | extra1 |
+| BUG-36 | menor | Troco "-50" vira R$ 50 | extra2 |
+| BUG-37 | menor | Troco "100 ou 200" vira R$ 100 | extra2 |
+| BUG-38 | menor | "Cadê meu pedido, já faz 2 horas" não consulta o status | extra2 |
+| BUG-39 | menor | Comando com emoji ("cancelar 😡") não é reconhecido | extra2 |
+| BUG-40 | **importante** | "cancelar" depois do pedido confirmado responde "Pedido cancelado", mas o pedido segue ativo e a equipe não é avisada | extra2 |
+| BUG-41 | menor | Localização sem coordenadas avança sem endereço | extra2 |
+| BUG-42 | **importante** | Comando com pontuação ("Cancelar!", "atendente!", "voltar.") vira resposta da etapa (no nome, "Cancelar!" é gravado como nome de quem recebe) | extra2 |
+| BUG-43 | **importante** | Frase natural pedindo atendente ("preciso de um atendente", "atendente por favor") não chama a equipe e vira texto da etapa | extra2 |
+| BUG-44 | menor | Duas mensagens do mesmo cliente ao mesmo tempo: a última gravação da sessão apaga a primeira (sem trava por contato fora do Confirmar) | extra3 |
+
+Também ficaram como `todo` três casos de **observação já conhecida** (sem número de BUG novo): quantidade por extenso e troco por extenso (**OBS-07**) e endereço sem número (**OBS-02**). Se a decisão for aceitar, basta remover a marca `todo` do teste.
+
+#### Passos para reproduzir (esperado × obtido)
+
+- **BUG-30.** No pagamento escrever "no pix" (ou "vou pagar em dinheiro"). Esperado: escolhe Pix (ou Dinheiro). Obtido: a pergunta de pagamento se repete, sem explicar. Só o nome puro ("pix", "DINHEIRO", "cartão") funciona; o botão resolve.
+- **BUG-31.** No menu escrever "gaz". Esperado: opções de gás. Obtido: "Não encontrei "gaz" entre os produtos" e o menu completo. Só acento e caixa são tolerados.
+- **BUG-32.** No menu escrever "quero 2 botijões". Esperado: Gás P13 e pergunta de quantidade. Obtido: "Não encontrei". O apelido cadastrado é "botijão" (singular) e "botijões" não o contém. O mesmo vale para "galões" e "garrafões". É a frase mais comum de quem digita.
+- **BUG-33.** No resumo escrever "Sim!" (ou "ok." ou "Sim, pode confirmar"). Esperado: confirma. Obtido: o resumo aparece de novo e o cliente acha que travou (o botão Confirmar continua na tela). Só "sim", "ok", "confirmar", "isso" exatos valem.
+- **BUG-34.** Na quantidade escrever "2,5". Esperado: pedir número inteiro. Obtido: grava 2 (e "1.5" grava 1) sem avisar. O "Anotado" mostra o resultado, por isso o risco é baixo.
+- **BUG-35.** Na quantidade escrever "-1" ou "-5". Esperado: recusar. Obtido: grava 1 e 5 (o "-" é tratado como pontuação e removido).
+- **BUG-36.** Com pagamento em dinheiro e total menor que R$ 50 (ex.: 1 Água 10 L, R$ 9), escrever "-50" no troco. Esperado: recusar. Obtido: troco de R$ 50,00 (mesma causa do BUG-35).
+- **BUG-37.** No troco escrever "300 ou 500". Esperado: pedir um valor só. Obtido: troco de R$ 300,00 (pega o primeiro número). A equipe leva o troco errado se o cliente quis dizer 500.
+- **BUG-38.** Depois de fazer um pedido, escrever "cadê meu pedido, já faz 2 horas" (ou "cadê meu pedido por favor"). Esperado: "Seu pedido #N: ...". Obtido: o menu de vendas. Só a frase exata ("cadê meu pedido", "kd meu pedido", "status") responde (OBS-17 já resolveu o caso exato).
+- **BUG-39.** No nome escrever "cancelar 😡". Esperado: cancela. Obtido: vira o nome de quem recebe (o mesmo vale para "atendente 🙏").
+- **BUG-40.** Fazer um pedido até o fim (Confirmar) e escrever "cancelar". Esperado: ou cancela de verdade (painel em "Cancelado" e equipe avisada), ou avisa que o pedido já foi feito e manda falar com a equipe ("atendente"), ou ao menos avisa a equipe. Obtido: "Pedido cancelado. Quando quiser, é só mandar oi."; no painel o pedido continua "Novo", a equipe não recebe nada e a entrega sai. **Gravidade importante**: o cliente acredita que cancelou e a distribuidora entrega e cobra. Sugestão: com `fim` e último pedido em `novo`, responder que o pedido já foi enviado e chamar a equipe (reaproveitando o aviso de atendente).
+- **BUG-41.** (Só por teste automático; a Meta sempre envia coordenadas.) Localização sem latitude/longitude na etapa de endereço avança para a referência sem endereço; só no resumo o bot volta a pedir o endereço.
+- **BUG-42.** Na etapa do nome (ou da referência) escrever "Cancelar!" ou "atendente!" ou "voltar.". Esperado: executar o comando. Obtido: o texto é gravado como nome (ou referência) e o pedido segue para o resumo com "👤 Cancelar!". Causa: cancelar, voltar, menu e atendente comparam o texto sem tirar a pontuação (apagar, horário, ajuda e status já tiram). **Gravidade importante**: "cancelar!" e "atendente!!" são escritas muito comuns de quem está irritado.
+- **BUG-43.** Na etapa do nome escrever "preciso de um atendente" (ou "me passa pra um atendente", "atendente por favor"). Esperado: chama a equipe. Obtido: vira o nome e o resumo aparece. Só "atendente", "humano", "pessoa" (com "quero falar com") e o botão "Falar com atendente" da lista chamam. **Gravidade importante**: quem pede ajuda é ignorado.
+- **BUG-44.** Dois toques do mesmo cliente processados ao mesmo tempo (ex.: quantidade e "Não, continuar" em menos de 100 ms, duas chamadas paralelas do webhook): a sessão é lida duas vezes e a última gravação vence; o cliente fica preso na pergunta de quantidade, com a quantidade perdida. Esperado: aplicar um depois do outro. O Confirmar já tem trava por contato; o resto do roteiro não. Chance baixa (exige duas mensagens quase juntas); resolve repetindo o toque.
+
+### 10.3 O que só dá para testar no celular (número de teste da Meta) e o que o automático já cobre
+
+- **Já coberto pelo automático** (Redis em memória, Meta simulada, relógio fixo): tudo da tabela 10.1, inclusive limites (30 por minuto, 300 por dia, 5 pedidos por dia), horário e virada de dia, mensagens enormes, reenvio da Meta, status de entrega e atendente pelo painel.
+- **Não coberto pelo automático (celular ou ambiente real)**: expiração real de 2 h e de 24 h no Redis (aqui a sessão é apagada à mão, a marca de 24 h também; `redis-real.test.mjs` só roda com `redis-server`); trava de 10 min do aviso de atendente e janela de 24 h da Meta com relógio real; botões e listas reais (rótulo cortado em 20 e 24 caracteres, teclado do celular colocando ponto final ou emoji automático, que dá base para BUG-33/39/42); localização real pelo clipe e áudio real; mensagem enorme colada de verdade (o app corta em 4096); duas mensagens realmente simultâneas (BUG-44) e a ordem de entrega do lote pela Meta; status `delivered`/`read`/`failed` reais; aviso à equipe fora da janela de 24 h (modelo); fuso real do servidor da Vercel perto da meia-noite (`TZ` do ambiente; o código usa o fuso da config).
+- **Roteiro rápido no celular para os BUGs importantes** (5 min, celular A): (1) fazer um pedido e, depois de Confirmar, escrever "cancelar" (BUG-40); (2) no nome escrever "Cancelar!" (BUG-42); (3) no nome escrever "preciso de um atendente" (BUG-43). Esperado: nenhum vira dado do pedido, e o aviso à equipe chega no celular B.
