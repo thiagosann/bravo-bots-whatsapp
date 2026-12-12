@@ -37,6 +37,19 @@ O admin não grava nada: o repositório continua sendo a fonte única (regra 7).
 O admin mostra só números por cliente; pedidos e conversas ficam no `/painel/<slug>`, com a senha do cliente.
 As seções abaixo detalham cada passo.
 
+**Uso do admin no dia a dia (0.8.0):**
+- **Escolher o bot**: `/admin/bots` separa os bots em uso, os **disponíveis, sem cliente** (modelos prontos em `ramos/`, com
+  o status do MD) e os com erro. `/admin/bots/<id>` mostra o treinamento do bot em seções legíveis (tom, triagem na ordem,
+  dados obrigatórios, validações, repasse, proibido e a tabela de mensagens), para conferir com o cliente antes de cadastrar.
+  Para mudar algo, edita-se o MD no repositório (o admin só mostra).
+- **Achar um cliente**: `/admin/clientes` tem busca por nome ou slug, filtro por bot e por situação (teste, produção,
+  inativo) e ordenação por nome, pedidos de hoje ou último webhook. O endereço guarda o filtro (dá para salvar nos favoritos).
+- **Acompanhar um cliente**: `/admin/clientes/<slug>` mostra os últimos 14 dias em barras (pedidos, total em R$, conversas
+  novas e avisos que falharam) e a linha do tempo (versão em uso, último webhook, último pedido só com número e hora).
+  Só números: nome, telefone e endereço continuam só no painel do cliente.
+- **Números "velhos"**: o resumo fica guardado até 60 s (economia de comandos no Redis); a tela diz há quantos segundos e o
+  botão **Atualizar agora** busca de novo.
+
 ## 1. Escolher (ou treinar) o bot
 Bots disponíveis: as pastas de `bots/distribuidora/ramos/` (hoje: `gas-agua`, status `teste`). Ramo novo:
 `npm run novo-bot -- <id> --ramo "<ramo>"` e seguir `instrucoes-bot.md` §4.

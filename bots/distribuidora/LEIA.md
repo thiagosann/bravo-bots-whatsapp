@@ -152,9 +152,10 @@ bibliotecas. Senha: variável `ADMIN_SENHA` (o "usuário" da janela de senha é 
 | Endereço | O que mostra |
 |---|---|
 | `/admin` | contadores (bots carregados/com erro; clientes em teste, produção e inativos), o que falta na configuração geral (`WHATSAPP_TOKEN`, `APP_SECRET`, `VERIFY_TOKEN`, Redis, `ADMIN_SENHA` 20+) e alertas por cliente: variável faltando, senha do painel fraca, equipe vazia, avisos que falharam hoje, mensagens com erro na fila, config inválida |
-| `/admin/bots` | cada bot: nome, id, ramo, versão, status, tipo de atendimento, etapas e clientes que o usam. MD inválido aparece com o erro de carga (escapado e cortado em 300 caracteres) |
-| `/admin/clientes` | cada cliente: nome, slug, bot, situação, número configurado (sim/não, nunca o valor), pedidos de hoje e dos últimos 7 dias (quantidade e total, sem cancelados, pelo dia da entrega), conversas ativas (24 h), "precisa de atendente", hora da última mensagem recebida, IA hoje (chamadas / teto do dia, falhas, bloqueadas pelo teto, "pausada" pelo disjuntor; N-20); atalhos para o checklist, `/painel/<slug>` e `/painel/<slug>/conversas` |
-| `/admin/clientes/<slug>` | checklist de integração ✅/❌ (config, bot e status compatível, variáveis do cliente e gerais, senha 20+, webhook já recebeu mensagem deste número e quando, modelo de aviso, horário, aviso de privacidade N-7, ativo, status) com a instrução de cada pendência (onde fazer e o NOME exato da variável) e o link do webhook para copiar |
+| `/admin/bots` | cada bot: nome, id, ramo, versão, status, tipo de atendimento, etapas e clientes que o usam, em três grupos: **em uso**, **disponíveis, sem cliente** (modelos de `ramos/` que nenhum cliente usa, com o status do MD: teste/produção) e **com erro de carga** (erro escapado e cortado em 300 caracteres). Pastas começadas por `_` ficam fora |
+| `/admin/bots/<id>` | página do bot: nome, ramo, versão, status, atendimento, clientes (links) e as **instruções do MD como o motor leu**, em seções: Tom, Triagem (etapas na ordem, com o texto de cada uma, "texto padrão" quando o MD não escreve e os atributos de pergunta/escolha), Dados obrigatórios, Validações (valor e padrão do motor), Repasse, Proibido, Mensagens (tabela chave → texto) e Instruções para IA. Tudo escapado (nada do MD vira HTML; sem `innerHTML`). MD inválido: o erro do parser e o arquivo como texto puro |
+| `/admin/clientes` | busca (nome ou slug, sem acento), filtro por bot e por situação e ordenação (nome, pedidos hoje, último webhook), tudo no servidor pela query string (`?busca=&bot=&situacao=&ordem=`). Cada cliente: nome, slug, bot, situação, número configurado (sim/não, nunca o valor), pedidos de hoje e dos últimos 7 dias (quantidade e total, sem cancelados, pelo dia da entrega), conversas ativas (24 h), "precisa de atendente", hora da última mensagem recebida, IA hoje (chamadas / teto do dia, falhas, bloqueadas pelo teto, "pausada" pelo disjuntor; N-20); atalhos para o checklist, `/painel/<slug>` e `/painel/<slug>/conversas` |
+| `/admin/clientes/<slug>` | **histórico de 14 dias** em barras (HTML/CSS, sem biblioteca): pedidos por dia, total em R$ por dia (dia da entrega; cancelado pelo painel sai), conversas novas por dia (mensagem sem atendimento aberto; a sessão vence em 2 h) e avisos que falharam por dia, com a tabela dos números; **linha do tempo de operação** (versão do motor e commit, desde quando a instância roda, último webhook com mensagem, último pedido só com número e hora, último dia com aviso que falhou). Nada de nome, telefone ou endereço. Depois, o checklist de integração ✅/❌ (config, bot e status compatível, variáveis do cliente e gerais, senha 20+, webhook já recebeu mensagem deste número e quando, modelo de aviso, horário, aviso de privacidade N-7, ativo, status) com a instrução de cada pendência (onde fazer e o NOME exato da variável) e o link do webhook para copiar |
 | `/admin/novo-cliente` | formulário (nome, slug sugerido, bot válido, dias e horário, taxa, pagamentos, área) que **gera** o `clientes/<slug>/config.js` (copiar ou baixar), as 2 linhas do `clientes/index.js`, os nomes das variáveis a criar e o comando equivalente `npm run novo-cliente`. Não grava nada no servidor |
 
 **Por que Basic auth (e não cookie de sessão).** É o mesmo esquema dos painéis dos clientes, já testado (comparação em
@@ -177,6 +178,24 @@ telefone, endereço de pedido e texto de conversa nunca aparecem no admin (testa
 `/conversas` pedem a senha do próprio cliente: a senha do admin não abre dados detalhados. Sem banco configurado, o admin
 mostra o que vem do repositório e das variáveis (bots, clientes, sim/não) e "banco não configurado" nos números.
 
+**Cache do resumo (N-27 c).** Os números de `/admin` e `/admin/clientes` (o `resumoAdmin()` de cada cliente) ficam 60 s em
+memória por instância: abrir de novo nesse prazo não manda nenhum comando ao Redis. A tela diz "Números atualizados há X s"
+e tem o botão **Atualizar agora** (POST com CSRF e mesma origem; limpa o cache e volta para a mesma tela com o filtro; só
+volta para endereços `/admin` e `/admin/clientes`). Resultado com erro de banco não fica guardado; cliente novo na lista
+renova na hora. Limite: cada instância da Vercel tem o seu cache (duas abas podem cair em instâncias diferentes).
+
+**Histórico (contadores diários, sem dado pessoal).** Chaves do próprio cliente, com prazo de 30 dias criado junto
+(`SET chave 0 EX 2592000 NX` + soma no mesmo pipeline): `t:<slug>:h:<dia>:pedidos`, `t:<slug>:h:<dia>:centavos` (total em
+centavos) e `t:<slug>:h:<dia>:conversas`; mais `t:<slug>:ult_pedido` = `{n, em}` (90 dias). Os avisos que falharam vêm do
+contador que já existia (`t:<slug>:f:<dia>:aviso_falhou`, 90 dias). Custo em comandos do Redis (o Upstash cobra por
+comando; pipeline economiza tempo, não comandos): **pedido novo +5** (2 do contador de pedidos, 2 do total, 1 do último
+pedido); **conversa nova +2** (só na mensagem sem sessão aberta; as outras mensagens não custam nada a mais); **pedido
+cancelado pelo painel +1 a 3** (EXISTS, e DECR + DECRBY se o dia ainda tem contador); **abrir `/admin/clientes/<slug>`: 1
+comando** (um MGET de 58 chaves, que também substitui o GET do carimbo do webhook que o checklist fazia). Ex.: 50 pedidos
+e 80 conversas novas por dia = 250 + 160 = 410 comandos/dia por cliente (~12,3 mil/mês). Contadores existem desde a 0.8.0:
+dias anteriores aparecem zerados. Falha ao somar nunca atrapalha o atendimento nem desfaz o pedido (só log
+`historico_falhou`). Pedido apagado pelo titular (LGPD) continua contado (é só número).
+
 **Carimbo do webhook.** Cada mensagem recebida grava `t:<slug>:ult_webhook` (só a hora; no máximo 1 gravação por minuto
 por instância; falha só vira log). É o "webhook já recebeu mensagem deste número" do checklist e a "última mensagem" da
 lista de clientes.
@@ -198,7 +217,9 @@ ponte HTTP no formato da REST do Upstash, só local); sem `redis-server` instala
 pela config, novo-bot), `test/ramo-generico.test.mjs` (2º ramo só com etapas genéricas, ponta a ponta), `test/ia.test.mjs`
 (IA desligada e ligada com `fetch` simulado; nenhuma chamada real), `test/registro.test.mjs` (listas do admin sem valores) e
 `test/admin.test.mjs` (login, limite, CSRF, nenhum valor de variável nas telas, checklist, isolamento, escape, gerador
-aceito pelo loader, carimbo do webhook e `/api/saude`). Rodada final de 2026-12-06: `test/parser-limites.test.mjs` (N-17
+aceito pelo loader, carimbo do webhook e `/api/saude`), `test/admin-crm.test.mjs` (0.8.0: página do bot com o MD escapado e
+injeção de HTML no MD, MD inválido, bots sem cliente, contadores diários com prazo, histórico e linha do tempo sem dado
+pessoal, filtro/ordenação, cache de 60 s e "Atualizar agora" com CSRF). Rodada final de 2026-12-06: `test/parser-limites.test.mjs` (N-17
 limites e tempo, N-26, BUG-22, BUG-25, BUG-29, `atendimento`), `test/rodada-final.test.mjs` (BUG-23/24 no painel e ao cliente,
 BUG-27, BUG-28, N-25/BUG-26, N-24, N-27, D2) e `test/senhas-ia.test.mjs` (N-19, N-20, N-22). Regra da frente: toda mudança de fluxo vem com teste e o `npm test` tem de passar antes de publicar.
 
@@ -219,7 +240,7 @@ Os MD dos bots entram nas funções por `functions › includeFiles` do `vercel.
 "banco não configurado"; com senha de menos de 20 caracteres: 503 "senha do painel fraca"); `/painel/nao-existe` e
 `/painel/<slug inativo>` = o mesmo 401; cabeçalhos `X-Frame-Options: DENY`, `Content-Security-Policy` com
 `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` presentes;
-`/admin`, `/admin/bots`, `/admin/clientes`, `/admin/clientes/<slug>` e `/admin/novo-cliente` sem senha = 401 (sem
+`/admin`, `/admin/bots`, `/admin/bots/<id>`, `/admin/clientes`, `/admin/clientes/<slug>` e `/admin/novo-cliente` sem senha = 401 (sem
 `ADMIN_SENHA` configurada, o mesmo 401, sem dica); `/api/saude` = 200 com `{ok, versao, commit}` e nenhum nome de cliente;
 `/lib/fluxo.js`, `/clientes/index.js`, `/ramos/gas-agua/instrucoes.md` e `/ramos/` = 404. Se a pasta `ramos/` não for empacotada, a
 função nem carrega (o `GET /api/webhook` daria 500 em vez de 403): o 403 confirma que os bots foram lidos.
