@@ -358,6 +358,21 @@ test("npm run novo-cliente -- <slug> --bot <modelo> gera config válida, ativo: 
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
+test("os exemplos de config FICTÍCIA de docs/ramos-modelos.md são válidos e nascem desligados", async () => {
+  const doc = fs.readFileSync(path.join(RAIZ, "..", "..", "docs", "ramos-modelos.md"), "utf8");
+  const blocos = doc.split("```js\n").slice(1).map(b => b.split("\n```")[0]);
+  assert.equal(blocos.length, 3);
+  const bots = [];
+  for (const b of blocos) {
+    const c = (await import("data:text/javascript;base64," + Buffer.from(b).toString("base64"))).default;
+    assert.equal(c.ativo, false, c.slug); assert.equal(c.status, "teste");
+    assert.deepEqual(clientes.validarCliente(c), [], c.slug);
+    assert.ok(!fs.existsSync(path.join(RAIZ, "clientes", c.slug)), `nada em clientes/${c.slug}`);
+    bots.push(c.bot);
+  }
+  assert.deepEqual(bots, MODELOS);
+});
+
 test("o MD de cada modelo é lido do arquivo do repositório (sem cópia no teste)", () => {
   for (const id of MODELOS) assert.doesNotThrow(() => lerInstrucoes(fs.readFileSync(md(id), "utf8"), { arquivo: id }));
 });

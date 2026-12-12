@@ -121,3 +121,9 @@
   - qa-bots: 40+ testes de conversa extras;
   - seguranca-bots: revisão com o sistema já configurado e checklist atualizado.
 - Gerente: roadmap do que falta para ir ao ar; deploy de teste no fim, com tudo verde.
+
+### 2026-12-12 01:05 — ENTREGA
+- O quê: 3 modelos de 2º ramo SEM ativar (dev-bots): `ramos/lanchonete`, `ramos/salao-barbearia`, `ramos/loja` (status teste, 0.1.0, nenhum cliente, nada em `clientes/`). Comparação, exemplos de config fictícia, como ativar e a pergunta para o Thiago em `docs/ramos-modelos.md`. Clínica/saúde e advocacia ficaram de fora (LGPD dado sensível; regra 6).
+- Detalhes: só etapas que o motor já tem. Achados N-32 da segurança aplicados (alergia não é anotada e vai para humano; salão pede o nome de quem agenda e não promete "não registrar"; nenhum modelo pede CPF/documento/cartão/banco no chat).
+- Resultado: `test/ramos-modelos.test.mjs` 15/15 (carga, listarBots sem cliente, LGPD, limites do WhatsApp, 3 conversas ponta a ponta com aviso à equipe, repasses, novo-cliente gera config válida, exemplos do doc válidos). `npm test` 338/338 (com o trabalho em paralelo dos outros agentes). Sem deploy.
+- Pendências: achado LGPD para o seguranca-bots: "apagar meus dados" não limpa `respostas` das perguntas genéricas (docs/ramos-modelos.md §5.1). Thiago escolhe o ramo.
