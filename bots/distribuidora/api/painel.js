@@ -4,34 +4,19 @@
 import crypto from "node:crypto";
 import { clientePorSlug, clientePadrao, contexto, senhasRepetidas } from "../lib/clientes.js";
 import { gerarCsrf, csrfValido } from "../lib/csrf.js";
-import { linhasPedido, brl, pagNome, textoTroco } from "../lib/fluxo.js";
 import { lerEntradas, textoRecebido, enviar } from "../lib/wa.js";
 import { bancoOk, idConversa, naVercel } from "../lib/store.js";
 import { enviarAoContato, processarValor, TENTATIVAS } from "./webhook.js";
 import { mensagem } from "../lib/bots.js";
-import { somaDias } from "../lib/tempo.js";
+import { esc, comSeg, CABECALHOS_SEG, rotulosStatus, rotasPainel, htmlPedidos } from "../lib/telas.js";
 import { log } from "../lib/log.js";
 
-const ST = { novo: "Novo", saiu: "Saiu para entrega", entregue: "Entregue", cancelado: "Cancelado" };
-// BUG-24: rótulos de "saiu"/"entregue" vêm do MD do bot (padrão coerente com o tipo de atendimento: entrega, retirada...)
-const rotulos = (cfg) => ({ ...ST, saiu: mensagem(cfg, "painelSaiu"), entregue: mensagem(cfg, "painelEntregue") });
-export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Status que existem (os rótulos de "saiu"/"entregue" vêm do MD do bot: lib/telas.js, rotulosStatus)
+const ST = { novo: 1, saiu: 1, entregue: 1, cancelado: 1 };
+export { esc, comSeg, CABECALHOS_SEG }; // cabeçalhos de segurança e escape moram em lib/telas.js (as telas são funções puras)
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 // BUG-10: só data de calendário real (2026-13-45 e 2026-02-30 = hoje)
 export const diaValido = (d) => { if (!DIA.test(d || "")) return false; const x = new Date(d + "T12:00:00Z"); return !isNaN(x) && x.toISOString().slice(0, 10) === d; };
-const dataBR = (d) => d.split("-").reverse().slice(0, 2).join("/");
-// N-6 / P3: cabeçalhos de segurança em toda resposta do painel e das conversas (o vercel.json repete os mesmos).
-export const CABECALHOS_SEG = {
-  "X-Frame-Options": "DENY", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "same-origin",
-  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()",
-};
-const CSP_PAINEL = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
-export function comSeg(resp) {
-  for (const [k, v] of Object.entries(CABECALHOS_SEG)) resp.headers.set(k, v);
-  if (!resp.headers.has("Content-Security-Policy")) resp.headers.set("Content-Security-Policy", CSP_PAINEL);
-  if (!resp.headers.has("Cache-Control")) resp.headers.set("Cache-Control", "no-store");
-  return resp;
-}
 // N-14: erro inesperado (ex.: Redis fora) = página "tente de novo" e log só com o código (sem chave nem texto do Redis)
 export function erroPainel(err, onde) {
   log("erro_painel", { onde, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "erro");
@@ -155,54 +140,21 @@ async function getPainel(request) {
   const { cfg, st, slug } = ctx;
   const negado = await entrar(request, ctx); if (negado) return negado;
   if (paginaDe(request) === "falhas") return paginaFalhas(request, ctx);
-  const R = rotulos(cfg);
   const u = new URL(request.url); const dia = diaValido(u.searchParams.get("dia")) ? u.searchParams.get("dia") : st.hoje();
   const [lista, cont, nFalhas] = await Promise.all([st.pedidosDoDia(dia), st.contadores(["aviso_falhou", "equipe_vazia"], dia), st.contarFalhas()]);
-  const avisosFalhos = cont.aviso_falhou;
-  // BUG-04: pedido agendado aparece no dia da entrega e no dia em que foi feito; só conta no total do dia da entrega
-  const doDia = lista.filter(p => !p.dia || p.dia === dia);
-  const conta = (k) => doDia.filter(p => p.status === k).length;
-  const totalDia = doDia.filter(p => p.status !== "cancelado").reduce((t, p) => t + Number(p.total || 0), 0);
-  const outrosDias = lista.length - doDia.length;
-  const semEquipe = !ctx.equipe().length;
-  const hoje = st.hoje(), ant = somaDias(dia, -1), prox = somaDias(dia, 1);
-  const nav = `<nav class="abas"><b>Pedidos</b>${ctx.conversas ? `<a href="/painel/${slug}/conversas">Conversas</a>` : ""}</nav><nav><a href="/painel/${slug}?dia=${ant}">← dia anterior</a><a href="/painel/${slug}">hoje</a>${dia < hoje ? `<a href="/painel/${slug}?dia=${prox}">próximo dia →</a>` : ""}</nav>`;
-  const csrf = tokenCsrf(slug);
-  const card = (p) => `<article class="p ${esc(p.status)}">
-    <header><b>#${p.n}</b><span class="st">${esc(R[p.status] || p.status)}</span>${p.agendado ? `<span class="st ag">⏰ a partir das ${esc(p.agendado)}</span>` : ""}${p.dia && p.dia !== dia ? `<span class="st ag">📅 agendado para ${esc(dataBR(p.dia))}</span>` : p.diaPedido && p.diaPedido !== dia ? `<span class="st ag">📅 feito em ${esc(dataBR(p.diaPedido))}</span>` : ""}${p.canceladoPor === "cliente" ? `<span class="st nao">❌ cancelado pelo cliente no WhatsApp</span>` : ""}${p.pediuCancelar && p.status === "saiu" ? `<span class="st nao">⚠️ cliente pediu para cancelar: fale com ele</span>` : ""}${p.apagarAposConcluir ? `<span class="st nao">🗑️ cliente pediu para apagar os dados: some ao concluir</span>` : ""}${p.avisoFalhou?.length ? `<span class="st nao">⚠️ aviso não entregue (${esc(p.avisoFalhou.map(q => q === "cliente" ? "cliente" : "equipe").join(" e "))})</span>` : ""}<time>${new Date(p.criadoEm).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: cfg.fuso })}</time></header>
-    <pre>${esc(linhasPedido(p, cfg))}</pre>${p.itens?.length || "pagamento" in p ? `<div class="tot">${brl(p.total)} · ${esc(pagNome(cfg, p.pagamento))}${p.troco ? ` · troco p/ ${esc(textoTroco(p.troco))}` : ""}</div>` : ""}
-    ${p.anonimizadoEm ? `<div class="anon">Dados pessoais apagados a pedido do cliente (LGPD)</div>` : `<div>👤 ${esc(p.nomeCliente)} · <a href="https://wa.me/${esc(p.telefone)}" target="_blank" rel="noopener">WhatsApp</a>${ctx.conversas && p.telefone ? ` · <a href="/painel/${slug}/conversas?id=${idConversa(p.telefone)}">Ver conversa</a>` : ""}</div>
-    ${"endereco" in p || p.local ? `<div>📍 ${esc(p.endereco || "(localização)")}${p.referencia ? ` · Ref.: ${esc(p.referencia)}` : ""}${p.mapa ? ` · <a href="${esc(p.mapa)}" target="_blank" rel="noopener">mapa</a>` : ""}</div>` : ""}`}
-    <form method="post" action="/painel/${slug}"><input type="hidden" name="n" value="${p.n}"><input type="hidden" name="dia" value="${dia}"><input type="hidden" name="csrf" value="${csrf}">
-      ${p.status === "novo" ? `<button name="status" value="saiu">${esc(R.saiu)}</button>` : ""}
-      ${p.status === "saiu" ? `<button name="status" value="entregue">${esc(R.entregue)}</button>` : ""}
-      ${p.status !== "cancelado" && p.status !== "entregue" ? `<button class="sec" name="status" value="cancelado">Cancelar</button>` : ""}
-    </form></article>`;
-  return html(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="60"><title>Pedidos · ${esc(cfg.nome)}</title>
-<style>:root{color-scheme:light dark}body{margin:0;font:15px system-ui,sans-serif;background:#f4f3ef;color:#151515}@media(prefers-color-scheme:dark){body{background:#151515;color:#eee}.p{background:#222!important;border-color:#333!important}}
-main{max-width:900px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0 0 4px}.resumo{color:#777;margin-bottom:12px}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:10px}
-.p{background:#fff;border:1px solid #ddd;border-left:5px solid #e0a200;border-radius:10px;padding:10px 12px;display:flex;flex-direction:column;gap:5px}.p.saiu{border-left-color:#2f6fb5}.p.entregue{border-left-color:#2e7d4f;opacity:.75}.p.cancelado{border-left-color:#999;opacity:.5}
-.p header{display:flex;gap:8px;align-items:center}.st{font-size:12px;padding:2px 8px;border-radius:99px;background:#0001}time{margin-left:auto;color:#888;font-size:13px}pre{margin:0;font:inherit;white-space:pre-wrap}.tot{font-weight:600}
-form{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;background:#151515;color:#fff;cursor:pointer}button.sec{background:#0002;color:inherit}a{color:#2f6fb5}nav{margin:6px 0 10px}nav a{margin-right:14px}.totdia{color:inherit}.ag{background:#fff3cd;color:#7a5600}.anon{color:#888;font-style:italic}.alerta{background:#fde8e8;color:#8a1c1c;border-radius:8px;padding:8px 12px;margin-bottom:12px}.nao{background:#fde8e8;color:#8a1c1c}.abas{display:flex;gap:16px;font-size:16px;margin-bottom:6px}</style></head>
-<body><main><h1>${esc(cfg.nome)} · pedidos de ${dia.split("-").reverse().join("/")}</h1>${nav}<div class="resumo"><b class="totdia">Total do dia: ${brl(totalDia)}</b> (sem cancelados) · ${doDia.length} pedido(s)${outrosDias ? ` + ${outrosDias} agendado(s) para outro dia` : ""} · novos ${conta("novo")} · ${esc(R.saiu.toLowerCase())} ${conta("saiu")} · ${esc(R.entregue.toLowerCase())} ${conta("entregue")} · atualiza sozinho a cada 60 s</div>
-${nFalhas ? `<div class="alerta">⚠️ <b>${nFalhas} mensage${nFalhas > 1 ? "ns" : "m"} com erro</b> (o robô não conseguiu processar). <a href="/painel/${slug}/falhas">Ver e reprocessar</a></div>` : ""}
-${semEquipe || cont.equipe_vazia ? `<div class="alerta">⚠️ <b>Nenhum número da equipe configurado</b> na Vercel: avisos de pedido e de "pediu atendente" não estão sendo enviados${cont.equipe_vazia ? ` (${cont.equipe_vazia} neste dia)` : ""}. Acompanhe por este painel e peça à Bravo para preencher.</div>` : ""}
-${avisosFalhos ? `<div class="alerta">⚠️ Avisos à equipe que falharam neste dia: <b>${avisosFalhos}</b>. Confira os pedidos por aqui.</div>` : `<div class="resumo">Avisos à equipe que falharam neste dia: 0</div>`}
-<div class="g">${lista.map(card).join("") || "<p>Nenhum pedido neste dia.</p>"}</div></main></body></html>`);
+  return html(htmlPedidos({ cfg, dia, hoje: st.hoje(), lista, R: rotulosStatus(cfg), csrf: tokenCsrf(slug), rotas: rotasPainel(slug), conversas: ctx.conversas,
+    idConversaDe: idConversa, nFalhas, cont, semEquipe: !ctx.equipe().length }));
 }
 
-async function postPainel(request) {
-  const { resp, ctx } = resolver(request); if (resp) return resp;
+// Muda o status de um pedido (botões do painel de pedidos e da tela do atendente) e avisa o cliente.
+// Devolve { ok: true, p } ou { status, erro } (400 dados inválidos, 404 sem pedido, 409 mudança não permitida).
+export async function mudarStatus(ctx, n, novo) {
   const { cfg, st, slug } = ctx;
-  const negado = await entrar(request, ctx); if (negado) return negado;
-  const f = new URLSearchParams(await request.text());
-  if (!csrfOk(request, f, slug)) return new Response("Pedido recusado (origem inválida). Recarregue o painel.", { status: 403 });
-  if (paginaDe(request) === "falhas") return acaoFalha(request, ctx, f);
-  const n = f.get("n") || "", novo = f.get("status") || "";
-  if (!/^\d{1,9}$/.test(n) || !Object.hasOwn(ST, novo)) return new Response("Dados inválidos", { status: 400 });
+  n = String(n ?? ""); novo = String(novo ?? "");
+  if (!/^\d{1,9}$/.test(n) || !Object.hasOwn(ST, novo)) return { status: 400, erro: "Dados inválidos" };
   const p = await st.getPedido(n);
-  if (!p) return new Response("Pedido não encontrado", { status: 404 });
-  if (!(PROXIMOS[p.status] || []).includes(novo)) return new Response("Mudança de status não permitida", { status: 409 });
+  if (!p) return { status: 404, erro: "Pedido não encontrado" };
+  if (!(PROXIMOS[p.status] || []).includes(novo)) return { status: 409, erro: "Mudança de status não permitida" };
   p.status = novo; p.atualizadoEm = new Date().toISOString(); await st.salvarPedido(p);
   if (novo === "cancelado") await st.descontarCancelado(p).catch(err => log("historico_falhou", { cliente: slug, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "aviso"));
   // avisa o cliente (só funciona dentro da janela de 24 h da Meta; falha só vai para o log)
@@ -216,6 +168,18 @@ async function postPainel(request) {
   }
   // BUG-06: o cliente pediu para apagar os dados com este pedido em aberto: concluído, anonimiza agora
   if (p.apagarAposConcluir && (novo === "entregue" || novo === "cancelado")) { await st.anonimizarPedido(p); log("pedido_anonimizado_apos_concluir", { cliente: slug, pedido: p.n }); }
+  return { ok: true, p };
+}
+
+async function postPainel(request) {
+  const { resp, ctx } = resolver(request); if (resp) return resp;
+  const { cfg, st, slug } = ctx;
+  const negado = await entrar(request, ctx); if (negado) return negado;
+  const f = new URLSearchParams(await request.text());
+  if (!csrfOk(request, f, slug)) return new Response("Pedido recusado (origem inválida). Recarregue o painel.", { status: 403 });
+  if (paginaDe(request) === "falhas") return acaoFalha(request, ctx, f);
+  const r = await mudarStatus(ctx, f.get("n") || "", f.get("status") || "");
+  if (r.erro) return new Response(r.erro, { status: r.status });
   const dia = diaValido(f.get("dia")) ? f.get("dia") : "";
   return new Response(null, { status: 303, headers: { Location: `/painel/${slug}` + (dia ? `?dia=${dia}` : "") } });
 }
