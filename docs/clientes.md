@@ -252,6 +252,49 @@ conversas), `conversas: false`, ou o pay-as-you-go (US$ 0,20 por 100 mil comando
 upstash.com/pricing/redis), que só com aprovação do Thiago (regra 4). Números são estimativa (contagem pelo código e pelos
 testes "custo no Redis"), não medição: conferir no console do Upstash na primeira semana real.
 
+## 5.1 Tela do atendente (celular)
+Endereço: `/painel/<slug>/atendente` (mesma senha do painel; links "Pedidos", "Conversas" e "Atendente" no topo das três
+telas). Feita para a pessoa da equipe deixar aberta no celular durante o expediente. Uma fila só, em ordem de urgência:
+1. **Pediram atendente** (vermelho): quem pediu e ninguém assumiu. **Assumir** (o robô para de responder a esse contato e
+   abre a conversa) ou **Responder** (abre a conversa; responder também assume).
+2. **Em atendimento** (azul): conversas já assumidas, com o nome de quem assumiu. **Responder** abre a conversa.
+3. **Pedidos novos** (amarelo): nº, itens resumidos, total e pagamento, endereço curto, nome, há quanto tempo.
+   **Saiu para entrega** (avisa o cliente), **Conversa** e **Cancelar** (pede confirmação).
+4. **Saíram para entrega** (azul): **Entregue** (avisa o cliente), **Conversa**, **Cancelar**.
+
+Dentro de cada grupo, quem espera há mais tempo vem primeiro. Entregues e cancelados saem da fila (continuam em Pedidos).
+Pedido agendado para outro dia não entra na fila (a tela diz quantos há e aponta para Pedidos). A fila é a do dia de hoje.
+Os botões fazem o mesmo que os do painel de pedidos (mesmas regras: novo → saiu → entregue; cancelar só antes de entregue).
+Digitar no campo "usuário" da senha o nome de quem atende (aparece em "Atendendo: Fulano" e nas notas da conversa).
+
+Atualização automática: a cada 30 s a tela pergunta só a versão (conversas + pedidos, **1 comando** no Redis) e só relê a
+fila quando algo mudou (**7 comandos**: versões, pedidos do dia, conversas). Aba escondida = 0; 10 min sem tocar na tela =
+pausa até o próximo toque. Gravar pedido ou mudar status marca a versão dos pedidos na mesma ida ao Redis (+1 comando).
+
+**Custo no Upstash da tela do atendente** (mesmo cenário da seção 5: 30 conversas e 30 pedidos/dia, tela em uso 10 h/dia):
+| Parte | Comandos/mês |
+|---|---|
+| Tela sem novidade: 1.200 ciclos/dia × 1 | ~36 mil |
+| Recargas da fila: a versão das conversas muda a cada mensagem; no pico (~2,5 h) há novidade quase todo ciclo: ~300/dia × 7 | ~63 mil |
+| Versão dos pedidos (+1 por pedido gravado ou status mudado: ~90/dia) | ~3 mil |
+| **Total (pior caso, tela em uso as 10 h)** | **~100 mil** (com a pausa cobrindo metade do dia: ~50 mil) |
+
+Somado ao cenário da seção 5 (~395 mil com a pausa), fica **~445 mil (89% do grátis)** se a mesma pessoa deixar
+Atendente **e** Conversas abertas o dia todo; o uso esperado é uma tela por vez (a de Conversas só quando abre a conversa).
+Mais de uma pessoa com a tela aberta multiplica a parte da tela. Se passar do grátis, a melhora seguinte é uma versão só
+para "pediu atendente/assumiu" (a fila deixaria de recarregar a cada mensagem comum). Preço e cota em `custos.md` [A CONFIRMAR].
+
+## 5.2 Demonstração com dados fictícios (para mostrar a clientes)
+Endereços (sem senha): `/demo` (= `/demo/atendente`), `/demo/pedidos`, `/demo/conversas`. No teste:
+`https://bot-distribuidora-teste.vercel.app/demo` (depois do próximo deploy). Mostram as mesmas telas do painel com uma
+loja inventada ("Distribuidora Exemplo (fictícia)", "Cliente Exemplo 1"..., "Rua Exemplo, 101, Bairro Demonstração,
+Cidade Fictícia", telefones `+55 (00) •••••-0101`), com a faixa roxa fixa **"DEMONSTRAÇÃO — dados fictícios"** no topo.
+Os botões não fazem nada além de mostrar "Na demonstração nada é salvo". A demo não lê nem grava no banco, não lê
+variáveis, não chama a Meta e não aparece no Google (`noindex, nofollow, noarchive`; `robots.txt` bloqueia tudo).
+Regras (docs/seguranca.md 7-F): **mandar o link só a quem a Bravo escolher** (não publicar em site ou perfil; decisão do
+Thiago se pode ir a prospectos); nunca colocar nela print, nome ou número de cliente real. Desligar: tirar as linhas
+`/demo` do `vercel.json` e publicar.
+
 ## 6. Mensagens com erro (fila de falhas)
 Quando o robô não consegue processar uma mensagem (ex.: Redis fora do ar), o webhook responde 500 e a Meta reenvia. Na 3ª
 falha a mensagem vai para a fila do cliente e o painel de pedidos mostra "X mensagens com erro". Em `/painel/<slug>/falhas`:

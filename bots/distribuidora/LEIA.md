@@ -13,6 +13,12 @@ bot novo: `docs/instrucoes-bot.md`.
 - `api/painel.js`: painel por cliente (`/painel/<slug>`, senha do cliente; `/painel` sozinho = 404 pedindo o endereço
   completo, sem revelar cliente) e fila de falhas (`/painel/<slug>/falhas`). Cabeçalhos de segurança em toda resposta.
 - `api/conversas.js`: dashboard de conversas (`/painel/<slug>/conversas`) e seus endpoints JSON (mesma senha e CSRF).
+- `api/atendente.js`: tela do atendente (`/painel/<slug>/atendente`) e seus endpoints JSON (mesma senha e CSRF); a ordem
+  da fila é a função pura `montarFila` de `lib/fila.js`.
+- `api/demo.js`: demonstração pública com dados fictícios (`/demo`, `/demo/pedidos`, `/demo/conversas`); dados em
+  `lib/demo.js`. Não importa store, clientes, wa nem ia e não lê variáveis.
+- `lib/telas.js`: HTML das telas do painel (pedidos, conversas, atendente) como funções puras que recebem os dados prontos
+  (usadas pelo painel real e pela demo), mais `esc`, cabeçalhos de segurança e CSP.
 - `ramos/<id>/instrucoes.md`: treinamento de cada bot (hoje `gas-agua`). `ramos/_modelo/` (modelo do `novo-bot`) e
   `ramos/_exemplo-teste/` (ramo fictício dos testes) não são carregados nem publicados.
 - `lib/instrucoes.js`: parser do MD (sem dependências; MD inválido = erro com arquivo e linha). `lib/bots.js`: registro dos
@@ -144,6 +150,33 @@ Para a equipe acompanhar as conversas e, quando preciso, atender pelo mesmo núm
   apaga histórico, índice, não lidas e status. `conversas: false` na config desliga tudo.
 - Custo no Redis: estimativa em `docs/clientes.md` ("Dashboard de conversas").
 
+## Tela do atendente (`/painel/<slug>/atendente`)
+
+Tela única para a pessoa da equipe no celular, mesma senha, CSRF e limite de tentativas do painel. Uma fila em ordem de
+urgência (`lib/fila.js`): (1) conversas que pediram atendente e ninguém assumiu, (2) conversas assumidas, (3) pedidos
+"novo", (4) pedidos "saiu"; dentro de cada grupo, quem espera há mais tempo primeiro. Cartão com o essencial (nº, itens
+resumidos, total, pagamento, endereço curto, nome, há quanto tempo) e botões grandes: **Assumir** e **Responder** (usam a
+tela e o endpoint de conversas que já existem), **Saiu para entrega**, **Entregue**, **Cancelar** (mesma regra e mesmo
+aviso ao cliente do painel de pedidos: `mudarStatus` em `api/painel.js`). Sem telefone completo na fila; tudo desenhado
+com `textContent` (nunca `innerHTML`); CSP com nonce. Pedido agendado para outro dia fica fora (só a contagem).
+Endpoints (mesma senha): `GET .../atendente/estado` → `{v}` (1 `MGET`: `cvi:v` das conversas + `pdv`, versão dos pedidos,
+marcada na mesma ida do `SET` ao gravar pedido ou mudar status); `GET .../atendente/fila` → `{v, fila, outrosDias}` (7
+comandos); `POST .../atendente/acao` (`csrf`, `n`, `status` = saiu | entregue | cancelado). Polling igual ao das conversas:
+30 s só a versão, fila só quando mudou, nada com a aba escondida, pausa depois de 10 min sem uso. Custo: `docs/clientes.md` §5.1.
+
+## Demonstração (`/demo`)
+
+`/demo` (= `/demo/atendente`), `/demo/pedidos` e `/demo/conversas` desenham as mesmas telas (`lib/telas.js`) com os dados
+**fictícios** de `lib/demo.js` e a faixa fixa "DEMONSTRAÇÃO — dados fictícios", sem senha. Não importa `lib/store.js`,
+`lib/clientes.js`, `lib/wa.js` nem `lib/ia.js`, não lê `process.env`, não chama rede e não grava log. Só GET e HEAD
+(POST/PUT/PATCH/DELETE = 405); nenhum `<form>`; os botões só mostram "Na demonstração nada é salvo" no navegador.
+`/demo/<qualquer outra coisa>` = 404 igual. Cabeçalhos: os do painel + `X-Robots-Tag: noindex, nofollow, noarchive` e
+CSP com `connect-src 'none'`, `form-action 'none'`, `img-src 'none'` e script só com nonce. Os dados vão embutidos em
+`<script type="application/json">` (`jsonNaPagina` troca `<` por `\u003c`) e as horas como "minutos atrás". Critérios e
+porquês: `docs/seguranca.md` 7-F; testes: `test/demo.test.mjs` (varre as páginas atrás de dado real) e
+`test/atendente.test.mjs`. Desligar: remover as linhas `/demo` do `vercel.json`. Pendente: reservar o slug `demo` em
+`validarCliente` (lib/clientes.js, outra frente).
+
 ## Painel admin (`/admin`)
 
 Tela da Bravo para acompanhar todos os clientes e integrar um novo sem abrir o código. Funciona no celular, sem
@@ -236,11 +269,12 @@ publicado). Vão só os arquivos de runtime:
 Os MD dos bots entram nas funções por `functions › includeFiles` do `vercel.json` e não são servidos como arquivo. Depois de publicar, conferir:
 `GET /api/webhook` sem token = 403; `POST /api/webhook` sem `APP_SECRET` (ou sem Redis) = 503 (ou 401 com assinatura errada);
 `/painel` = 404 ("use o endereço completo"); `/painel/<slug>`, `/painel/<slug>/falhas`, `/painel/<slug>/conversas` e
-`/painel/<slug>/conversas/lista|estado|ver` sem senha ou com senha errada = 401 (com a senha certa e sem Redis: 503
+`/painel/<slug>/conversas/lista|estado|ver`, `/painel/<slug>/atendente` e `/painel/<slug>/atendente/estado|fila` sem senha ou com senha errada = 401 (com a senha certa e sem Redis: 503
 "banco não configurado"; com senha de menos de 20 caracteres: 503 "senha do painel fraca"); `/painel/nao-existe` e
 `/painel/<slug inativo>` = o mesmo 401; cabeçalhos `X-Frame-Options: DENY`, `Content-Security-Policy` com
 `frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` presentes;
 `/admin`, `/admin/bots`, `/admin/bots/<id>`, `/admin/clientes`, `/admin/clientes/<slug>` e `/admin/novo-cliente` sem senha = 401 (sem
 `ADMIN_SENHA` configurada, o mesmo 401, sem dica); `/api/saude` = 200 com `{ok, versao, commit}` e nenhum nome de cliente;
-`/lib/fluxo.js`, `/clientes/index.js`, `/ramos/gas-agua/instrucoes.md` e `/ramos/` = 404. Se a pasta `ramos/` não for empacotada, a
+`/demo` = 200 com a faixa "DEMONSTRAÇÃO" e `X-Robots-Tag: noindex, nofollow, noarchive`, `/demo/nao-existe` = 404 e
+`POST /demo` = 405; `/lib/fluxo.js`, `/clientes/index.js`, `/ramos/gas-agua/instrucoes.md` e `/ramos/` = 404. Se a pasta `ramos/` não for empacotada, a
 função nem carrega (o `GET /api/webhook` daria 500 em vez de 403): o 403 confirma que os bots foram lidos.
