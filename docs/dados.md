@@ -20,6 +20,8 @@ Papéis LGPD (detalhe em `seguranca.md`): o comércio cliente é, em regra, o **
 
 ## 2. O que existe hoje (Upstash Redis, v0 mono-cliente)
 
+> **Desatualizado (19/12):** esta seção descreve a versão 0 (mono-cliente, sem prefixo). Duas frases dela estão erradas hoje: "o texto das mensagens não é guardado" (desde a tela de conversas ele é guardado por `retencaoConversasDias`, padrão 30) e "mudar status renova os 90 dias" (os 90 dias contam da criação). **O quadro atual é a seção 10.**
+
 | Chave | Conteúdo | TTL | Dado pessoal? |
 |---|---|---|---|
 | `s:<telefone>` | sessão JSON: `etapa`, `itens[{id,qtd}]`, `atual`, `endereco`, `referencia`, `local{lat,lng,endereco}`, `pagamento`, `troco`, `nomeCliente`, `atualizado` | 2 h (`EX 7200`, renovado a cada mensagem) | **sim**: telefone na chave, nome, endereço, localização exata |
@@ -230,3 +232,81 @@ Prazo de resposta ao titular **[A CONFIRMAR com assessoria; ver seguranca.md]**.
 2. Prazos de retenção propostos (pedido completo 90 dias da criação, anonimizado 2 anos, contato 12 meses sem pedido) para levar ao contrato com cada cliente.
 3. Comando `apagar meus dados` no roteiro.
 4. Prefixo `t:<slug>:` no Redis já no teste (exige migrar ou descartar as chaves de teste atuais).
+
+---
+
+## 10. Revisão 19/12/2026 (seguranca-bots): o que guardamos, por quanto tempo, quem vê, como apagar
+
+> Fonte: leitura de `bots/distribuidora/lib/store.js`, `api/webhook.js`, `api/painel.js`, `api/conversas.js`, `lib/admin.js` e `lib/clientes.js` (versão 0.8.1). Nada aqui foi decidido por advogado: o que depende dele fica **[A CONFIRMAR]**. Prazos em dias de calendário contados como indicado. Todas as chaves começam com `t:<slug>:` (um cliente nunca enxerga as do outro).
+> Legenda de "quem vê": **Equipe** = quem tem a senha do painel do cliente (a distribuidora); **Bravo/admin** = quem tem `ADMIN_SENHA` (só agregados); **Bravo/técnico** = quem tem acesso ao console do Upstash ou da Vercel (vê tudo, por isso 2FA e pouca gente); **Meta/Vercel/Upstash** = operadores/terceiros.
+
+### 10.1 Quadro principal
+
+| O que | Chave(s) | Dado pessoal? | Prazo | Quem vê | Como apagar |
+|---|---|---|---|---|---|
+| **Sessão da conversa** (etapa, itens, nome, endereço, referência, localização, forma de pagamento, troco, respostas das etapas genéricas) | `s:<tel>` | Sim | 2 h desde a última mensagem; **24 h** se um atendente assumiu a conversa | Equipe (resumo na tela de conversas) | Sai sozinha; "apagar meus dados" apaga na hora |
+| Marca "tinha pedido em andamento" | `sx:<tel>` | Telefone na chave, sem conteúdo | 24 h | ninguém (só o robô) | Sai sozinha; "apagar" apaga |
+| **Pedido** (número, itens, total, nome, telefone, endereço, referência, localização e link do mapa, pagamento, troco, respostas genéricas, status, marcas `avisoFalhou`, `pediuCancelar`, `canceladoPor`) | `p:<n>` | Sim | `retencaoDias` (padrão **90**) **contados da criação**; mudar status não renova. Depois o pedido **some** (não há anonimização para estatística: o que sobra é só o contador `h:`) | Equipe (painel, qualquer dia dentro do prazo, telefone inteiro); Bravo/admin só conta e total | "Apagar meus dados": anonimiza (nome, telefone, endereço, referência, local, mapa, troco e cada resposta genérica viram vazio/"apagado"; itens, total e datas ficam); pedido **em aberto** (`novo`/`saiu`) só é anonimizado quando for entregue ou cancelado (BUG-06); cancelar pelo bot também anonimiza se havia pedido de apagar |
+| Índice de pedidos do dia e do contato | `d:<dia>`, `c:<tel>:p` | Só números de pedido; telefone na chave de `c:` | `retencaoDias` da criação | Equipe/técnico | `c:<tel>:p` é apagado no "apagar meus dados"; `d:` guarda só números |
+| Marca "primeira mensagem do contato" (dispara o aviso de privacidade) | `c:<tel>:v` | Telefone na chave | `retencaoDias` | ninguém | "Apagar" apaga (o aviso volta a aparecer) |
+| **Histórico de conversas: texto** das mensagens do cliente e as respostas do robô e da equipe (até 2000 caracteres cada, até 300 por contato), com hora, direção e quem respondeu | `cv:<id>` | **Sim, texto livre** (pode ter qualquer dado que o cliente escreva) | `retencaoConversasDias` (padrão **30**, máximo 365). **Atenção (N-36):** o prazo da lista é renovado a cada mensagem nova e as mensagens velhas só saem quando alguém abre a conversa; na prática vale "30 dias desde a **última** mensagem, e mensagens mais antigas podem ficar enquanto a conversa estiver ativa" | Equipe (tela de conversas); técnico | "Apagar meus dados" apaga a conversa inteira; o prazo apaga o resto |
+| Ficha da conversa (**telefone em claro**, nome do perfil, hora da última entrada, resumo de 120 caracteres da última mensagem e da última resposta), não lidas, status de entrega das mensagens, índice de conversas por atividade, "versão" para a tela atualizar | `cvm:<id>`, `cvu:<id>`, `cvn:<id>`, `cvs:<id>`, `cvi`, `cvi:v` | Sim (telefone, nome, trecho de texto) | `retencaoConversasDias`, renovado a cada mensagem | Equipe (lista mostra o número mascarado); técnico | "Apagar meus dados" apaga `cvm/cvu/cvn/cvs` e tira o id de `cvi`; prazo para o resto |
+| **Fila de falhas** (mensagem que não foi processada: guarda o corpo bruto da Meta com telefone, nome e texto) | `falhas` (lista, até 200) e `tf:<id>` (contador) | Sim | **7 dias** (a lista), 24 h (`tf:`) | Equipe (`/painel/<slug>/falhas`, botões Reprocessar/Descartar); técnico | Descartar no painel; "apagar meus dados" remove os itens do contato; prazo |
+| **Respostas genéricas e pedido de apagar** | dentro de `s:` e `p:` | Sim | como sessão e pedido | como acima | como acima |
+| Marca de mensagem já processada, trava e resultado da IA | `m:<id>` (e `m:st:<id>`), `ia:r:<id>`, `w:<id>` | `m:`/`ia:r:` têm o id da mensagem da Meta, que **pode** conter o número do remetente [A CONFIRMAR em developers.facebook.com]; `w:` guarda tipo e número do pedido | **7 dias** (`p` por 60 s enquanto processa) | ninguém (só o robô); técnico | **Não** são apagados por "apagar meus dados" (N-4); saem por prazo |
+| Trava de pedido, de contato, de confirmação e de repasse | `pk:<hash>` (24 h), `lk:ct:<tel>` (20 s), `lk:conf:<tel>` (30 s), `at:<tel>` (10 min) | Telefone na chave (as de 20 e 30 s), hash nas demais | segundos a 24 h | ninguém | Saem por prazo; `at:` é apagado no "apagar" |
+| **Limites por contato** (mensagens por minuto e por dia, pedidos por dia, aviso de limite) | `lm:<hash>:<min>`, `ld:<hash>:<dia>`, `lp:<hash>:<dia>`, `lw:<hash>` | Hash do telefone (pseudônimo, **não** anonimizado, N-41) | até 2 dias | ninguém | **Não** zeram com "apagar meus dados" (proposital: senão o limite seria burlado); saem por prazo |
+| **Contadores do dia** (falhas de aviso, envio falhou, equipe vazia, mensagem na fila, uso da IA) | `f:<dia>:<nome>` | Não | **90 dias** | Bravo/admin (hoje e 14 dias) | Não é pessoal; sai por prazo |
+| **Histórico do admin** (pedidos, total em centavos e conversas novas por dia; último pedido {número, hora}; hora do último webhook) | `h:<dia>:pedidos|centavos|conversas` (30 dias), `ult_pedido`, `ult_webhook` (90 dias) | Não (números e horas; o total é dado comercial do cliente) | 30 a 90 dias | Bravo/admin | Sai por prazo; pedido cancelado pelo painel ou pelo bot desconta do dia |
+| **Contador de pedidos** | `pedido:seq` | Não | **sem prazo** | técnico | Mantém (não identifica ninguém) |
+| **IA** (desligada hoje): contadores e pausa; resultado já filtrado `{intencao, itens}` | `f:<dia>:ia_*`, `ia:c:<hash>:<dia>`, `ia:pausa`, `ia:seq`, `ia:r:<id>` | Hash do telefone nos contadores; nenhum texto do cliente | dia a 7 dias | Bravo/admin (só números) | Prazo. **Quando a IA for ligada o texto do cliente vai à Anthropic**, ver N-21 e 10.3 |
+| **Limite de tentativas de senha** | `rl:<hash do IP>`, `adm:rl:<hash do IP>` | Hash de IP (pseudônimo) | 15 min | ninguém | Prazo |
+| **Logs da Vercel** | (fora do banco) | Não: só slug, número do pedido, código de erro; **nunca** telefone, nome, endereço ou texto (conferido em `lib/log.js` e em todo `log(...)` da 0.8.1) | Prazo do plano [A CONFIRMAR em vercel.com/docs/observability/runtime-logs] | Bravo/técnico | Sai por prazo |
+| **Cópia no WhatsApp da equipe e na Meta**: aviso de pedido, de atendente e de cancelamento (nome, telefone `wa.me`, endereço) e as próprias mensagens trocadas | (fora do nosso banco) | Sim | O que a distribuidora e a Meta decidirem | Equipe, Meta | **Não** controlamos: dizer isso ao titular (4.5) |
+| **Backups do Upstash** | (fornecedor) | Sim | [A CONFIRMAR] se existem e por quanto tempo | Upstash | [A CONFIRMAR] |
+
+### 10.2 Quem vê o quê (resumo)
+
+| Quem | Vê | Não vê |
+|---|---|---|
+| Cliente final | Só as próprias mensagens; "apagar meus dados" age só sobre o **próprio número** (a Meta autentica o remetente) | Nada de outros contatos |
+| Equipe da distribuidora (senha do painel) | Pedidos de qualquer dia dentro do prazo (telefone inteiro), conversas (telefone mascarado na lista), fila de falhas | Dados de outro cliente da Bravo (senha e prefixo por cliente) |
+| Bravo/admin (`ADMIN_SENHA`) | Quantidade e total de pedidos, contadores, conversas ativas e "precisa de atendente", **nomes** das variáveis (existe sim/não e tamanho) | Telefone, nome, endereço, texto de conversa, valor de variável, conteúdo da fila de falhas |
+| Bravo/técnico (Vercel, Upstash) | **Tudo** do Redis e as variáveis (inclusive tokens) | — por isso 2FA e acesso mínimo (seguranca.md §2) |
+| Demonstração pública (`/demo`, futura) | Só dados fictícios; **nenhum** acesso ao Redis nem a variáveis (critérios 7-F de seguranca.md) | — |
+
+### 10.3 Pontos de atenção que mudam o aviso, o contrato ou o código
+
+1. **Texto de mensagem é guardado** (antes se afirmava o contrário em §2 e §8). O aviso de privacidade atual diz "nome, telefone, endereço e pedido"; deve passar a dizer que **as mensagens da conversa ficam guardadas por X dias** para atender e dar contexto à equipe (`retencaoConversasDias`). Texto do aviso: Thiago + advogado [A CONFIRMAR].
+2. **Pseudônimo não é anonimização** (N-41): `idConversa`, `idLimite` e `idChave` são hash de telefone sem segredo. Escrever "pseudonimizado" em contrato e aviso.
+3. **O prazo do histórico** pode passar de 30 dias para conversas ativas (N-36); decidir entre "30 dias desde a última mensagem" (aceitar e escrever no contrato) ou impor por mensagem (código).
+4. **Pedido some em 90 dias, não é anonimizado**: não existe hoje a "estatística de 2 anos" da proposta da seção 6. Se a distribuidora quiser histórico mais longo, vale uma tabela agregada (sem pessoa) ou o Postgres da seção 4.
+5. **"Apagar meus dados" não alcança** `m:`, `w:`, `ia:r:` (7 dias), os hashes de limite (2 dias), os logs da Vercel, os backups e as cópias no WhatsApp e na Meta. Dizer isso ao titular quando ele perguntar; nunca prometer "tudo apagado".
+6. **Cancelamento e repasse** mandam à equipe, pelo WhatsApp, o nome do perfil e o telefone do cliente (`wa.me/<tel>`). É a distribuidora (controladora) recebendo dado do próprio cliente, mas é mais uma cópia fora do nosso alcance (linha "Cópia no WhatsApp" acima).
+7. **A tela do atendente** aumenta o acesso ao texto das conversas: o mesmo prazo e o mesmo "apagar" valem; sem exportação nem download enquanto não houver decisão (N-16).
+8. **Dado sensível:** o bot não pede, mas o texto livre (observação, preferência, referência e a própria conversa) pode receber. Os ramos de lanchonete e salão já orientam a não enviar dado de saúde e levam "alergia" a atendente; o histórico guarda o que for escrito mesmo assim (N-26: "Proibido" é orientação, não filtro). Por isso a política de retenção de conversas é a que mais pesa em LGPD.
+
+### 10.4 Pendências para o advogado [A CONFIRMAR]
+
+Nada aqui é parecer jurídico; é a lista do que a Bravo precisa levar. Fonte da lei: planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm; ANPD: gov.br/anpd.
+
+| # | Pergunta | Por quê |
+|---|---|---|
+| A1 | **Base legal** de cada categoria (pedido: execução de contrato, art. 7º, V; histórico de conversa e contato de pós-venda: legítimo interesse, IX, com teste de necessidade; marketing: consentimento, I; comprovante fiscal: obrigação legal, II) | O histórico de mensagens é o dado mais amplo que guardamos |
+| A2 | **Prazo** aceitável para pedido completo (hoje 90 dias), histórico de conversa (hoje 30), fila de falhas (7) e se a distribuidora precisa guardar algo por prazo fiscal ou de consumidor | Definir `retencaoDias`/`retencaoConversasDias` por contrato |
+| A3 | **Papéis:** distribuidora = controladora, Bravo = operadora; Meta, Vercel, Upstash (e Anthropic, se a IA ligar) = suboperadores? A Bravo vira controladora ao usar contadores ou histórico para algo próprio? | Contrato de tratamento (art. 39) |
+| A4 | **Transferência internacional** (art. 33): Upstash em `iad1` (EUA), Vercel, Meta e, se ligada, Anthropic; precisa de cláusula ou outra hipótese? Região no Brasil é exigida ou recomendada? | Dados de pessoas no Brasil em servidores fora |
+| A5 | **Aviso de privacidade** (redação, onde aparece, o que diz sobre guardar mensagens e sobre a cópia no WhatsApp da loja; página de política exigida pela Meta) e identificação do controlador e do canal do titular (art. 9º, `privacidade.contato`/`link`, N-7) | Hoje o contato e o link estão vazios |
+| A6 | **Direitos do titular** (art. 18): prazo e forma de resposta; se "apagar meus dados" pelo WhatsApp basta como confirmação de identidade; se acesso e portabilidade manuais bastam por enquanto (N-16); como tratar a cópia que a Bravo não controla | Procedimento a escrever |
+| A7 | **Pseudonimização:** hash de telefone sem segredo vale como pseudonimização suficiente ou precisa de chave? | N-41 |
+| A8 | **Crianças e adolescentes** (art. 14) no ramo do salão e na lanchonete: o bot não pergunta idade; basta orientar ou precisa de barreira? | Menor pode estar usando o número |
+| A9 | **Dado de saúde** que o cliente escreva em campo livre (alergia na lanchonete, condição de pele no salão): a política "não pedir, orientar a não enviar, levar a atendente" cumpre o art. 11, ou é preciso apagar automaticamente? | N-32, N-26 |
+| A10 | **Incidente** (art. 48): critério de risco relevante, prazo e modelo de comunicação à ANPD [A CONFIRMAR regulamento] e ao controlador; vale a regra R-5 (seguranca.md §9.2)? | Plano de incidente |
+| A11 | **Encarregado:** a Bravo indica por conta própria ou a distribuidora? Regime simplificado para pequeno agente [A CONFIRMAR resolução da ANPD] | Contrato |
+| A12 | **Tela do atendente e responder em nome da loja:** o contrato precisa dizer que a Bravo fornece a ferramenta, mas quem fala é a distribuidora? | Responsabilidade |
+| A13 | **Demonstração a prospectos:** mostrar a demo (dados fictícios) a quem ainda não é cliente tem alguma exigência? E nunca usar dado de cliente real nela. | Cuidado preventivo |
+| A14 | **Escritório Caio Medeiros** (futuro): sigilo profissional, dado sensível (art. 11) e Provimento 205/2021 da OAB ficam fora deste quadro; nada entra sem decisão do Caio (seguranca.md §6) | Regra 6 |
+
+### 10.5 Como manter este quadro
+
+Toda chave nova no `lib/store.js` entra aqui no mesmo commit (nome, dado pessoal sim/não, prazo, quem vê, como apaga). O teste `lgpd-respostas.test.mjs` já varre as chaves do Redis simulado depois de "apagar meus dados"; vale estendê-lo para falhar se aparecer chave com telefone em claro que não esteja neste quadro. Revisão a cada trimestre junto do checklist de segurança.
