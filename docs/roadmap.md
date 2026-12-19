@@ -33,9 +33,11 @@
 | 10 | Dados reais da distribuidora: catálogo, preços, horário, área, celulares da equipe | Thiago → equipe | cliente real |
 | 11 | OK explícito do Thiago para liberar (`status: "producao"`) | Thiago | cliente real |
 
-Do lado da equipe não há bloqueio de código (v0.8.1 no ar em teste desde 12/12, 382 testes). Ainda dá para a equipe adiantar: N-7 em produção e N-21/N-23 antes da IA (`seguranca.md`); OBS-02 e troco por extenso (pedem decisão); limpar os dados de teste do Redis antes do 1º cliente (N-29); e o 2º ramo, quando o Thiago escolher entre os modelos de `docs/ramos-modelos.md` (lanchonete, salão/barbearia, loja; sugestão: lanchonete).
+Do lado da equipe não há bloqueio de código (v0.9.0 no ar em teste desde 19/12, 521 testes; inclui tela do atendente, demonstração pública em /demo com dados fictícios e o 2º cliente-modelo inativo `modelo-lanchonete`). Ainda dá para a equipe adiantar: N-7 em produção e N-21/N-23 antes da IA (`seguranca.md`); OBS-02 e troco por extenso (pedem decisão); limpar os dados de teste do Redis antes do 1º cliente (N-29); e o 2º ramo, quando o Thiago escolher entre os modelos de `docs/ramos-modelos.md` (lanchonete, salão/barbearia, loja; sugestão: lanchonete).
 
-**Decisões novas para o Thiago (12/12):** escolher o 2º ramo e um negócio piloto; aprovar as regras R-1 a R-9 de segredos (`seguranca.md` §9.2); apagar as 3 variáveis KV que o código não usa; regra do endereço sem número (OBS-02).
+**Decisões novas para o Thiago (19/12):** prazo das conversas (30 dias desde a última mensagem ou por mensagem; N-36); teto de avisos à equipe por dia (padrão 200; N-35); texto do cancelamento já pago por Pix (N-44); se o link /demo pode ir a prospectos; levar as 14 perguntas de `dados.md` §10 ao advogado.
+
+**Decisões de 12/12:** escolher o 2º ramo e um negócio piloto; aprovar as regras R-1 a R-9 de segredos (`seguranca.md` §9.2); apagar as 3 variáveis KV que o código não usa; regra do endereço sem número (OBS-02).
 
 ---
 

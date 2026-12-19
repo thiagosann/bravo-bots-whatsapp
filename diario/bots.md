@@ -198,3 +198,16 @@
   - Docs: testes/distribuidora.md §11.2.1, seguranca.md §10.2 e §10.2.1 (RESOLVIDO com o teste), §7 F2/H1/H2, clientes.md (limites, ativo, custo da fila), ramos-modelos.md, arquitetura.md.
 - Resultado: suíte 521 testes, 519 ok, 0 falhas, 2 todo (OBS-07, OBS-02), rodada 2x + 1x dentro do deploy. Os testes novos/ex-todo falham com o código anterior (conferido com git stash: 27 falhas). Redis real (EVAL) ok. Deploy dpl_4SGGNkGxKbgpjhntJq75R6ThbzjV. No ar: /api/saude 0.9.0; /demo 200 com a faixa DEMONSTRAÇÃO e X-Robots-Tag noindex,nofollow,noarchive; POST /demo 405; /demo/x 404; /painel/distribuidora-teste/atendente 401; /admin 401; webhook GET token errado 403, POST sem assinatura 401; arquivos internos (lib, clientes, package.json, test, scripts, ramos, .vercelignore, docs) 404; /demo sem wa.me, tel:, KV_, Bearer nem 10+ dígitos.
 - Pendências: decisão do Thiago sobre N-35 (valor do teto), N-36 e N-44; conferir no celular o roteiro rápido do §11.3 (BUG-46, 51, 52, 48, 49); EVAL no plano do Upstash [A CONFIRMAR] (há reserva GET+DEL).
+
+### 2026-12-19 11:25 — ENTREGA (rodada de 19/12)
+- Resultado: v0.9.0 no ar em teste (dpl_4SGGNkGxKbgpjhntJq75R6ThbzjV), 521 testes, 0 falhas, 2 todo. Conferido por mim: /api/saude 0.9.0; /demo 200 com a faixa; POST /demo 405; /demo/x 404; atendente e admin 401; arquivos internos 404; na página /demo não aparece wa.me, tel:, KV_, Bearer nem sequência de 10+ dígitos.
+- Feito:
+  - tela do atendente /painel/<slug>/atendente;
+  - demonstração pública /demo (critérios F1–F12 da segurança);
+  - template genérico de cliente para os 4 bots e 2º cliente-modelo inativo modelo-lanchonete;
+  - ficha do cliente em clientes.md;
+  - +96 testes do QA, BUG-45 a BUG-53 corrigidos;
+  - segurança N-34/35/37/39/40/42 resolvidos;
+  - quadro LGPD em dados.md §10 com 14 perguntas ao advogado.
+- Incidente menor: um stash descartado no checkout compartilhado; as mudanças foram recuperadas pelo commit e não houve perda. Orientação: sem stash, add só dos próprios arquivos.
+- Pendências (Thiago): N-36 (prazo das conversas), N-35 (valor do teto, padrão 200), N-44 (texto do Pix), liberar ou não o link /demo a prospectos, advogado, e as anteriores (chip/130497, GLP, Vercel Pro, token permanente, modelo, 2º ramo).
