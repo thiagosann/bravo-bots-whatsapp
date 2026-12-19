@@ -163,3 +163,12 @@
   - revisão de segurança da noite (§9, N-28 a N-33, regras R-1 a R-9, checklist §7 atualizado);
   - roadmap com o que falta para ir ao ar.
 - Pendências (Thiago): chip novo ou resposta da Meta ao 130497; escolher o 2º ramo; aprovar R-1 a R-9; apagar as 3 variáveis KV sem uso; limpar os dados de teste antes do 1º cliente; OBS-02; as já conhecidas (GLP, Vercel Pro, pagamento Meta, token permanente, modelo, advogado).
+
+### 2026-12-19 10:58 — PEDIDO
+- O quê: master (a pedido do Thiago, 19/12): tocar todas as frentes em paralelo, sem credencial nova, sem cliente real, sem gasto.
+- Em andamento (4 agentes em paralelo):
+  - dev-bots: tela do atendente /painel/<slug>/atendente + modo demonstração público /demo com dados fictícios;
+  - dev-bots: template genérico de cliente + 2º cliente-modelo inativo (clientes/modelo-lanchonete) + ficha de integração;
+  - qa-bots: 50+ testes de conversa (ramos novos, cancelamento pós-pedido, regionalismos);
+  - seguranca-bots: revisão da 0.8.1, critérios da demo e quadro LGPD em dados.md.
+- Gerente: versão 0.9.0, deploy de teste e resumo ao master no fim.
