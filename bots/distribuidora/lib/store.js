@@ -108,6 +108,7 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
   const SESSAO_TTL = 2 * 60 * 60, SESSAO_ASSUMIDA_TTL = 24 * 60 * 60;
   const RET_CV = Math.max(1, Number(retencaoConversasDias) || 30) * 86400;
   const restante = (p) => Math.max(60, Math.floor(RET - (Date.now() - new Date(p.criadoEm || Date.now()).getTime()) / 1000));
+  const marcaPedidos = () => ["SET", k("pdv"), `${agoraMs()}.${crypto.randomBytes(3).toString("hex")}`, "EX", String(2 * 86400)];
   const st = {
     prefixo: P,
     hoje: (d) => hojeISO(d, fuso),
@@ -251,12 +252,16 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
       try {
         const hp = k(`h:${dia}:pedidos`), hc = k(`h:${dia}:centavos`), T = String(HIST_TTL);
         await pipe([["SET", hp, "0", "EX", T, "NX"], ["INCR", hp], ["SET", hc, "0", "EX", T, "NX"], ["INCRBY", hc, String(centavos(ped.total))],
-          ["SET", k("ult_pedido"), JSON.stringify({ n, em: agoraMs() }), "EX", String(90 * 86400)]]);
+          ["SET", k("ult_pedido"), JSON.stringify({ n, em: agoraMs() }), "EX", String(90 * 86400)], marcaPedidos()]);
       } catch (err) { log("historico_falhou", { cliente: slug, codigo: String(err?.code || err?.name || "erro").slice(0, 40) }, "aviso"); }
       return ped;
     },
     async getPedido(n) { const v = await cmd("GET", k(`p:${n}`)); return v ? JSON.parse(v) : null; },
-    async salvarPedido(p) { await cmd("SET", k(`p:${p.n}`), JSON.stringify(p), "EX", String(restante(p))); },
+    // pdv = versão dos pedidos (tela do atendente: o polling só relê a fila quando ela muda). Mesma ida ao Redis do SET.
+    async salvarPedido(p) { await pipe([["SET", k(`p:${p.n}`), JSON.stringify(p), "EX", String(restante(p))], marcaPedidos()]); },
+    async versaoPedidos() { return (await cmd("GET", k("pdv"))) || "0"; },
+    // Tela do atendente: versão das conversas + versão dos pedidos num MGET só (1 comando por ciclo de atualização)
+    async versaoAtendente() { const [c, p] = (await cmd("MGET", k("cvi:v"), k("pdv"))) || []; return `${c || "0"}|${p || "0"}`; },
     async pedidosDoDia(dia) {
       const ns = (await cmd("LRANGE", k(`d:${dia}`), "0", "-1")) || [];
       if (!ns.length) return [];
