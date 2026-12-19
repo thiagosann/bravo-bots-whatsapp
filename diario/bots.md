@@ -172,3 +172,13 @@
   - qa-bots: 50+ testes de conversa (ramos novos, cancelamento pós-pedido, regionalismos);
   - seguranca-bots: revisão da 0.8.1, critérios da demo e quadro LGPD em dados.md.
 - Gerente: versão 0.9.0, deploy de teste e resumo ao master no fim.
+
+### 2026-12-19 11:03 — ENTREGA
+- O quê (dev-bots): template genérico de cliente + 2º cliente-modelo inativo + ficha de integração. Sem cliente real, número, custo, mudança de versão ou deploy.
+- Detalhes:
+  - `clientes/_modelo/config.js`: serve a qualquer ramo; marcas `// [atendimento entrega|retirada|agendamento|solicitacao]` além das `[bloco ...]`; cada campo com comentário e exemplo; nasce `ativo: false`, `status: "teste"`. `scripts/novo-cliente.mjs` aplica as marcas (aninhadas) pelo tipo do bot, tira `env.pix` de bot sem pagamento e diz o tipo na saída.
+  - `clientes/modelo-lanchonete/config.js` (bot `lanchonete`, FICTÍCIO, inativo, preços e horário de exemplo, taxa 0, variáveis `*__MODELO_LANCHONETE` que não existem na Vercel), registrado em `clientes/index.js` depois da distribuidora (cliente padrão não muda).
+  - `docs/clientes.md` §0.2 "Ficha do cliente" (o que pedir por tipo de atendimento + passo a passo ficha → config → variáveis → número → teste → produção, ~3 a 6 h de equipe); `inbox/modelo-cliente.md` cobre os 4 ramos; nota em `docs/ramos-modelos.md`.
+  - Testes ajustados para não depender da lista de clientes: `admin.test.mjs` (contagem de inativos) e `ramos-modelos.test.mjs` (só cliente ATIVO conta como "bot em uso").
+- Resultado: `test/cliente-modelo.test.mjs` (6 testes: config válida e inativa; webhook com o phone_id dele em silêncio mesmo com as variáveis criadas; painel igual a inexistente; admin "inativo" e checklist com ❌ nas variáveis; conversa ponta a ponta numa cópia ativa em memória até o pedido; variáveis exclusivas entre clientes; novo-cliente coerente para gas-agua, lanchonete, salao-barbearia, loja e um bot de retirada fictício). Suíte toda: 386 passam, 0 falham (2 TODO já conhecidos).
+- Pendências: o gerador do `/admin/novo-cliente` (`lib/admin.js`) ainda usa a mesma previsão e `env.pix` para todos os tipos (não mexi: fora do pedido); feriado ainda não tem campo na config.

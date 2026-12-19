@@ -50,9 +50,53 @@ As seções abaixo detalham cada passo.
 - **Números "velhos"**: o resumo fica guardado até 60 s (economia de comandos no Redis); a tela diz há quantos segundos e o
   botão **Atualizar agora** busca de novo.
 
+## 0.2 Ficha do cliente (o que pedir ao dono do negócio)
+
+Preencher antes de criar a config. Modelo para copiar: `inbox/modelo-cliente.md` (uma ficha por cliente, em
+`inbox/`). **Nada de segredo na ficha:** telefones da equipe, chave Pix e senhas vão direto para o Thiago, que cola na
+Vercel; a ficha só diz *quantos* celulares e *se* tem Pix. Exemplo completo e fictício já no repositório:
+`bots/distribuidora/clientes/modelo-lanchonete/config.js` (inativo).
+
+**Para todos os ramos**
+
+| Pedir | Vira na config | Observação |
+|---|---|---|
+| Nome do negócio como o cliente final conhece | `nome` (até 60) | entra na saudação "Olá! Aqui é a ..." |
+| Nome de exibição do número no WhatsApp | (na Meta, não na config) | aprovado pela Meta [A CONFIRMAR regras de nome de exibição em developers.facebook.com] |
+| Cidade/fuso | `fuso` | `America/Fortaleza` se for no Ceará |
+| Horário por dia da semana (com intervalo de almoço, se houver) e feriados em que fecha | `horario.semana` | feriado ainda não tem campo: fechar o dia no config na véspera |
+| Aceita pedido/solicitação fora do horário para quando abrir? | `horario.aceitarAgendado` | lanche costuma ser "não" |
+| Quantos celulares da equipe recebem os avisos (e quem atende pelo painel de conversas) | `EQUIPE_WA__<SLUG>` (Vercel) | números só com o Thiago |
+| Contato do responsável pelos dados e link da política de privacidade (se tiver) | `privacidade` | sem isso o checklist fica ❌ (N-7) |
+| Prazo de guarda dos dados combinado no termo (LGPD) | `retencaoDias`, `retencaoConversasDias` | padrão 90 e 30 dias |
+| Número que vai ser usado no bot (novo ou que pode sair do app do WhatsApp) | `WA_PHONE_ID__<SLUG>` | ver §3: o número sai do app comum [A CONFIRMAR coexistência] |
+
+**Por tipo de atendimento** (o bot define o tipo; `docs/ramos-modelos.md` compara os modelos)
+
+| Tipo (bots) | Pedir também | Vira na config |
+|---|---|---|
+| `entrega` (`gas-agua`, `lanchonete`) | Produtos/cardápio com preço e apelidos que os clientes usam (até 9 aparecem na lista); bairros atendidos; taxa de entrega; tempo de entrega; formas de pagamento (até 3; troco?; tem Pix?) | `produtos`, `entrega.area`, `entrega.taxa`, `entrega.previsao`, `pagamentos`, `PIX_CHAVE__<SLUG>` |
+| `retirada` (bot sem endereço) | Produtos com preço; tempo para ficar pronto; formas de pagamento | `produtos`, `entrega.previsao` (taxa 0), `pagamentos` |
+| `agendamento` (`salao-barbearia`) | Serviços com preço de tabela (até 9); como a equipe confirma o horário e em quanto tempo; nomes dos profissionais (só se o cliente quiser que o bot cite) | `produtos` (serviços), `entrega: { taxa: 0, previsao: "" }` |
+| `solicitacao` (`loja`) | Categorias de produto (ficam no MD do bot: cópia do bot se forem outras); quem responde os orçamentos e em quanto tempo | nada além do comum (sem produtos, preço ou pagamento) |
+
+**Da ficha à produção (estimativa de tempo de trabalho da equipe, sem custo novo)**
+
+| Passo | Quem | Tempo | Pronto quando |
+|---|---|---|---|
+| 1. Ficha preenchida com o dono | Bravo + dono | 30 a 60 min (conversa) | todos os campos da ficha do ramo respondidos |
+| 2. Config: `npm run novo-cliente -- <slug> --bot <id> "Nome"`, trocar os exemplos pelos dados da ficha | dev | 30 a 90 min (cardápio grande: mais) | `npm test` verde; commit; publicado com `ativo: false` |
+| 3. Variáveis na Vercel (`WA_PHONE_ID__`, `EQUIPE_WA__`, `PAINEL_SENHA__`, opcionais `PIX_CHAVE__`, `WA_TOKEN__`) | Thiago | 15 min | checklist `/admin/clientes/<slug>` sem ❌ de variável |
+| 4. Número na Meta (§3): registrar, copiar o Phone number ID, modelo de aviso | Thiago | 30 min a alguns dias (verificação da empresa e aprovação do modelo dependem da Meta) [A CONFIRMAR prazos] | item "Webhook já recebeu mensagem" ✅ |
+| 5. Teste (§4) com os celulares cadastrados, `ativo: true` só com o OK do Thiago | QA + dono | 1 a 2 h | roteiro de teste do ramo passou; dono conferiu textos e preços |
+| 6. Produção: `status: "producao"` no cliente **e** no bot | Thiago (OK), dev | 15 min + acompanhamento da 1ª semana | OK do Thiago, termo LGPD assinado, plano da Vercel/Upstash adequado (custo em `custos.md` [A CONFIRMAR]) |
+
+Total de trabalho da equipe: **cerca de 3 a 6 h** por cliente de um ramo que já tem bot (bate com `ramos-modelos.md`),
+mais o tempo de espera da Meta. Ramo sem bot: somar o treinamento do bot (`instrucoes-bot.md` §4).
+
 ## 1. Escolher (ou treinar) o bot
-Bots disponíveis: as pastas de `bots/distribuidora/ramos/` (hoje: `gas-agua`, status `teste`). Ramo novo:
-`npm run novo-bot -- <id> --ramo "<ramo>"` e seguir `instrucoes-bot.md` §4.
+Bots disponíveis: as pastas de `bots/distribuidora/ramos/` (hoje: `gas-agua`, `lanchonete`, `salao-barbearia` e `loja`,
+todos em `teste`). Ramo novo: `npm run novo-bot -- <id> --ramo "<ramo>"` e seguir `instrucoes-bot.md` §4.
 
 ## 1.1 Criar a configuração
 ```
@@ -62,7 +106,10 @@ npm run novo-cliente -- pizzaria-centro --bot gas-agua "Pizzaria Centro"
 Cria `clientes/pizzaria-centro/config.js` (cópia comentada de `clientes/_modelo/config.js`, já com `bot`, `ativo: false`
 e `status: "teste"`) e registra o cliente em `clientes/index.js`. `--bot` é obrigatório; bot inexistente ou com MD
 inválido = recusa. A config segue o bot (BUG-28): bot sem a etapa `produto` não ganha `produtos`; sem `pagamento`, não ganha
-`pagamentos`; sem `produto` nem `endereco`, não ganha `entrega` (igual ao gerador do `/admin/novo-cliente`). Edite a cópia:
+`pagamentos` nem `env.pix`; sem `produto` nem `endereco`, não ganha `entrega` (igual ao gerador do `/admin/novo-cliente`).
+E segue o **tipo de atendimento** do bot (marcas `// [atendimento ...]` no `_modelo`): `entrega` traz taxa, área e
+"Cartão na entrega"; `retirada` traz taxa 0 e previsão "pronto em"; `agendamento` traz serviços de exemplo e
+`entrega: { taxa: 0, previsao: "" }`; `solicitacao` não traz produtos, pagamentos nem entrega. Edite a cópia:
 
 | Campo | O que preencher |
 |---|---|

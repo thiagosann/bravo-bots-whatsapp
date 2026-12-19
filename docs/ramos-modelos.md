@@ -2,7 +2,9 @@
 
 > Pedido do Thiago (12/12/2026): deixar três modelos de 2º ramo prontos para ele escolher, **sem ativar**.
 > Situação: os três estão em `bots/distribuidora/ramos/<id>/instrucoes.md` com `status: teste` e versão `0.1.0`.
-> **Nenhum cliente, nenhum número, nada em `clientes/`.** Aparecem em `/admin/bots` como bots sem cliente.
+> **Nenhum cliente real, nenhum número.** Único cliente com esses bots: `clientes/modelo-lanchonete/` (19/12/2026),
+> cliente-modelo FICTÍCIO e **inativo** (`ativo: false`, variáveis que não existem na Vercel), só para mostrar uma config
+> completa; testes em `test/cliente-modelo.test.mjs`. Ficha para cadastrar um cliente real: `docs/clientes.md` §0.2.
 > Feitos só com o que o motor já tem (etapas de pedido e etapas genéricas `pergunta`/`escolha`), sem código novo.
 > Testes: `bots/distribuidora/test/ramos-modelos.test.mjs` (14, conversa simulada, sem a Meta).
 
