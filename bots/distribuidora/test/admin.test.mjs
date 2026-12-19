@@ -275,7 +275,10 @@ test("sem banco (Vercel sem Redis): mostra bots, clientes e variáveis e avisa '
     assert.ok(h.includes("Distribuidora (teste)") && h.includes("configurado: sim"));
     const v = await (await get("/admin", AUTH)).text();
     assert.match(v, /Banco não configurado/);
-    assert.match(v, /teste \d+ · produção 0 · inativo 1/);
+    // não depende da lista exata de clientes do repositório (o cliente-modelo é inativo)
+    const inativos = clientes.CLIENTES.filter(c => c?.ativo === false).length;
+    assert.ok(inativos >= 1);
+    assert.match(v, new RegExp(`teste \\d+ · produção 0 · inativo ${inativos}<`));
     const ck = await (await get("/admin/clientes/distribuidora-teste", AUTH)).text();
     assert.match(ck, /<li class="info" data-item="webhook">/);
   });

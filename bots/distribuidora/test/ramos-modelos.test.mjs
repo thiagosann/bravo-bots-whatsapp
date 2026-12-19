@@ -69,19 +69,21 @@ const painel = async (bot) => (await pn.GET(new Request(`https://bot.teste/paine
 // ---------- carga e registro ----------
 test("os 3 modelos carregam sem erro no parser, nascem em teste e aparecem em listarBots() sem cliente", () => {
   assert.deepEqual(ERROS_BOTS, [], JSON.stringify(ERROS_BOTS));
-  const lista = listarBots({ clientes: clientes.CLIENTES.filter(c => !Object.values(FICTICIOS).includes(c)) });
+  // só clientes ATIVOS do repositório contam: o cliente-modelo INATIVO (clientes/modelo-lanchonete) não liga o bot
+  const lista = listarBots({ clientes: clientes.CLIENTES.filter(c => !Object.values(FICTICIOS).includes(c) && c.ativo !== false) });
   for (const id of MODELOS) {
     const b = lerBotDeArquivo(md(id), `ramos/${id}/instrucoes.md`);
     assert.equal(b.id, id); assert.equal(b.status, "teste"); assert.equal(b.versao, "0.1.0");
     assert.ok(BOTS.has(id), `${id} no registro`);
     const l = lista.find(x => x.id === id);
     assert.ok(l && l.valido, `${id} válido em listarBots`);
-    assert.deepEqual(l.clientes, [], `${id} sem cliente (nada ativo)`);
+    assert.deepEqual(l.clientes, [], `${id} sem cliente ativo`);
     assert.equal(l.status, "teste");
     assert.ok(!fs.existsSync(path.join(RAIZ, "clientes", id)), `nenhuma pasta clientes/${id}`);
   }
   // nenhum cliente real do repositório aponta para os modelos
-  for (const c of clientes.CLIENTES) if (!Object.values(FICTICIOS).includes(c)) assert.ok(!MODELOS.includes(c.bot), `${c.slug} não usa modelo`);
+  // nenhum cliente ATIVO do repositório aponta para os modelos (o cliente-modelo existe, mas inativo)
+  for (const c of clientes.CLIENTES) if (!Object.values(FICTICIOS).includes(c) && MODELOS.includes(c.bot)) assert.equal(c.ativo, false, `${c.slug} usa modelo e tem de estar inativo`);
   assert.equal(BOTS.get("lanchonete").atendimento, "entrega");
   assert.equal(BOTS.get("salao-barbearia").atendimento, "agendamento");
   assert.equal(BOTS.get("loja").atendimento, "solicitacao");
