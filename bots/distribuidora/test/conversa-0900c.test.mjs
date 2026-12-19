@@ -178,7 +178,7 @@ test("'cadê meu pedido' no salão e na loja usa a palavra do ramo ('pedido de h
   assert.match(tudo(r), /Seu orçamento \*#\d+\*: recebida, aguardando a equipe/);
 });
 
-test("'cadê meu orçamento' e 'cadê meu horário' (a palavra do ramo) mostram o status em vez de começar outra conversa", { todo: "BUG-53: o comando 'cadê meu pedido' só reconhece a palavra 'pedido'/'entrega'; 'cadê meu orçamento' (loja) e 'cadê meu horário' (salão) abrem o menu" }, async () => {
+test("'cadê meu orçamento' e 'cadê meu horário' (a palavra do ramo) mostram o status em vez de começar outra conversa", /* BUG-53: corrigido na 0.9.0 */ async () => {
   for (const [k, frase] of [["loja", "cadê meu orçamento"], ["salao", "cadê meu horário"], ["salao", "meu agendamento"]]) {
     const de = cliente(); await fazerPedido(k, de);
     const r = await say(k, de, T(frase));

@@ -755,7 +755,7 @@ Responsável: `qa-bots`. Pedido do Thiago: mais testes de conversa para a próxi
 
 ### 11.2 BUGs novos (BUG-45 em diante)
 
-Gravidade como na seção 4. Todos têm teste `todo` (arquivo e nome entre parênteses). Nenhum **bloqueia**; dois são **importantes**.
+Gravidade como na seção 4. Todos tinham teste `todo` (arquivo e nome entre parênteses). Nenhum **bloqueia**; dois são **importantes**. **Situação: todos corrigidos na 0.9.0 (ver 11.2.1).**
 
 | Id | Gravidade | Resumo | Teste |
 |---|---|---|---|
@@ -785,6 +785,25 @@ Gravidade como na seção 4. Todos têm teste `todo` (arquivo e nome entre parê
 - **OBS-30.** Lanchonete: o motor não tem pergunta condicional; quem escolhe "Retirada" e depois escreve um endereço de rua, ou "Entrega" e "retirar no balcão", é aceito; a equipe vê os dois campos no aviso. Já descrito em `docs/ramos-modelos.md` (§2.1). Teste documenta (0900c, último).
 - **OBS-31.** Salão: um gatilho em frase curta dentro da preferência ("sábado antes do evento", "quero marcar mas preciso remarcar depois", até 60 caracteres) chama a equipe em vez de gravar a preferência. É o desenho do BUG-43 e o resultado é seguro (a equipe responde); só confirmar com o dono se "evento" e "orçamento" devem mesmo ser gatilho no salão.
 - **OBS-32.** Salão: o mesmo serviço escolhido duas vezes ("corte" e "corte") fica 1x (não há quantidade no ramo): correto, mas o cliente não é avisado.
+
+### 11.2.1 Situação na 0.9.0 (dev-bots, 19/12)
+
+Todos os `todo` da rodada viraram testes normais (passam com a correção e falham sem ela, conferido com o código anterior). Testes extras de limites e da segurança em `test/rodada-090.test.mjs`. Suíte: **521 testes, 519 ok, 0 falhas, 2 `todo`** (OBS-07 troco por extenso e OBS-02, pendentes de decisão).
+
+| Id | Situação | Como ficou | Teste |
+|---|---|---|---|
+| BUG-45 | **CORRIGIDO** | Escolha genérica aceita frase curta com uma palavra parecida (plural, uma letra, mesma raiz de 5+ letras) com **uma só** opção: "entrega por favor", "vou retirar", "pode ser entrega", "construção", "quero tintas", "retirar". Frase com "não" nunca escolhe | 0900a "escolha genérica por frase" |
+| BUG-46 | **CORRIGIDO** | Frase curta (até 60) de cancelar é o comando: começa por "cancela/cancelar" ("cancela aí", "cancelar o horário"), verbo de pedido + até 3 palavras + cancelar ("preciso cancelar", "quero cancelar o gás"), "desisti/desisto (do pedido)", "não quero mais" (sem "nada"). No meio do pedido cancela; depois do pedido, cancelamento pós-pedido da 0.8.1. No "Quer mais algum item?", "não quero mais" continua sendo "só isso". "Rua da Cancela, 10" continua endereço | 0900b (2 testes) + rodada-090 "BUG-46 (limites)" |
+| BUG-47 | **CORRIGIDO** | Nome exato também sem pontuação, emoji e cortesia no fim ("barba!", "Barba 💈", "quero a barba por favor") | 0900a "serviço com pontuação ou emoji" |
+| BUG-48 | **CORRIGIDO** | Quantidade no começo da frase ("dois galão", "3 botijões", "quero 4 botijões") anota o item e vai ao "mais algum?". "um/uma" é artigo (continua perguntando); acima do máximo pergunta. Os testes antigos que esperavam a pergunta ("dois galão", "quero 2 botijões", "quero 3 garrafões") foram atualizados | 0900b "quantidade dita na frase" + rodada-090 "BUG-48 (limites)" |
+| BUG-49 | **CORRIGIDO (config)** | "bujão"/"bujao" nos `apelidos` do P13 da `distribuidora-teste` e nas instruções de IA do `gas-agua`. Para a distribuidora real: acrescentar na config dela | 0900b "'bujão'" |
+| BUG-50 | **CORRIGIDO** | "P 13" vira "p13"; um número na frase ("gas 13", "gás 45") desempata entre os produtos achados quando sobra um só com aquele número no nome/apelido | 0900b "'gás 13'" |
+| BUG-51 | **CORRIGIDO (decisão documentada)** | Com atendente chamado ou assumido, "cancelar" (e as frases do BUG-46): se há pedido do próprio número das últimas 24 h em "novo", cancela de verdade e avisa a equipe ("Cliente cancelou o pedido #n"); em "saiu", marca `pediuCancelar` e avisa (N-34). Em todos os casos **a conversa continua com a equipe** (sessão `humano`; assumida continua 24 h). Sem pedido: resposta neutra ("Recebi sua mensagem. A pessoa que está atendendo você vai ver por aqui...", texto `cancelarComAtendente`), sem aviso extra: a mensagem fica na conversa que a equipe vê no painel. Nunca "Pedido cancelado." sem cancelar. O teste `todo` antigo (que esperava o pedido continuar novo) foi reescrito para a decisão | 0900b (3 testes) |
+| BUG-52 | **CORRIGIDO** | "Mais algum item?": "é só isso mesmo", "mais nada", "nada mais", "pode fechar", "por enquanto não", "não obrigado", "só esse" seguem | 0900b "'mais algum item?' com frase natural" |
+| BUG-53 | **CORRIGIDO** | "cadê meu orçamento/horário/agendamento/solicitação", "meu agendamento" mostram o status | 0900c "'cadê meu orçamento'" |
+| OBS-07, OBS-02 | PENDENTE (decisão) | Sem mudança | `todo` |
+
+Também na 0.9.0 (segurança, `docs/seguranca.md` §10.2.1): N-34, N-35, N-37, N-39, N-40, N-42; fila do atendente com pedidos de até 2 dias antes ainda "novo"/"saiu" (marcados com a data). Para o celular, o roteiro rápido de 11.3 vale como conferência das correções.
 
 ### 11.3 O que só dá para testar no celular (número de teste da Meta) e o que o automático já cobre
 

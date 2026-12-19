@@ -23,6 +23,9 @@ export function validarCliente(c) {
   const e = [];
   if (!c || typeof c !== "object") return ["config vazia"];
   if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(c.slug || "")) e.push("slug inválido (só a-z, 0-9 e '-')");
+  else if (SLUGS_RESERVADOS.includes(c.slug)) e.push(`slug "${c.slug}" é reservado (rotas do sistema: ${SLUGS_RESERVADOS.join(", ")})`);
+  // N-37: `ativo` explícito. Sem a linha, o cliente NÃO entra (antes valia como ativo: um template sem `ativo: false` nascia vivo)
+  if (typeof c.ativo !== "boolean") e.push("falta ativo: true ou false (obrigatório; cliente novo nasce ativo: false)");
   if (!c.nome) e.push("falta nome");
   else if (String(c.nome).length > 60) e.push("nome: até 60 caracteres (vai na saudação)");
   // bot (ramo) treinado pelo MD: tem de existir e estar válido (ramos/<id>/instrucoes.md)
@@ -95,17 +98,28 @@ export const erroDoBot = (msg) => String(msg).startsWith(ERRO_BOT);
 export const IA_FAIXAS = { maxPorDia: [1, 10000], maxPorContatoDia: [1, 100], disjuntorFalhas: [1, 50], pausaMin: [1, 1440] };
 
 // N-3: limites por contato (cada cliente pode mudar em `limites` da config)
-export const LIMITES_PADRAO = { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 };
+// N-35: avisosEquipeDia = teto de avisos à equipe por dia e por cliente (padrão 200, proposta: o valor final é do Thiago)
+export const LIMITES_PADRAO = { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5, avisosEquipeDia: 200 };
 export const limites = (cfg) => ({ ...LIMITES_PADRAO, ...(cfg.limites || {}) });
 
-// N-12: a mesma variável de senha/equipe/Pix em dois clientes = os dois ficam fora (falha fechada, como o phoneId).
+// N-12: a mesma variável de senha/equipe/Pix em dois clientes ATIVOS = os dois ficam fora (falha fechada, como o phoneId).
+// N-37: cliente inativo que repete variável de um ativo é recusado SOZINHO (o ativo continua no ar).
+// F2: slugs que são rotas do sistema (/demo, /admin, /api) nunca viram cliente.
+export const SLUGS_RESERVADOS = ["demo", "admin", "api"];
 const CAMPOS_EXCLUSIVOS = ["senhaPainel", "equipe", "pix"];
 const avisados = new Set();
 export function conflitosEnv(lista) {
   const dono = new Map(), ruins = new Map();
-  for (const c of lista) for (const campo of CAMPOS_EXCLUSIVOS) for (const n of [].concat(c.env?.[campo] || [])) {
+  const ativos = lista.filter(c => c.ativo === true), inativos = lista.filter(c => c.ativo !== true);
+  for (const c of ativos) for (const campo of CAMPOS_EXCLUSIVOS) for (const n of [].concat(c.env?.[campo] || [])) {
     const outro = dono.get(n);
     if (outro && outro !== c.slug) { ruins.set(c.slug, n); ruins.set(outro, n); } else dono.set(n, c.slug);
+  }
+  const doInativo = new Map();
+  for (const c of inativos) for (const campo of CAMPOS_EXCLUSIVOS) for (const n of [].concat(c.env?.[campo] || [])) {
+    if (dono.has(n) && dono.get(n) !== c.slug) ruins.set(c.slug, n); // só o inativo sai
+    else if (doInativo.has(n) && doInativo.get(n) !== c.slug) { ruins.set(c.slug, n); ruins.set(doInativo.get(n), n); }
+    else doInativo.set(n, c.slug);
   }
   return ruins; // slug -> nome da variável repetida
 }
@@ -116,8 +130,8 @@ export const clientesValidos = () => {
   return ruins.size ? ok.filter(c => !ruins.has(c.slug)) : ok;
 };
 // N-11: o painel só abre cliente ativo (inativo responde igual a inexistente)
-export const clientePorSlug = (slug) => clientesValidos().find(c => c.slug === slug && c.ativo !== false) || null;
-export const clientePadrao = () => clientesValidos()[0] || null;
+export const clientePorSlug = (slug) => clientesValidos().find(c => c.slug === slug && c.ativo === true) || null;
+export const clientePadrao = () => clientesValidos().find(c => c.ativo === true) || null;
 
 // N-25 / BUG-26: o número é de um cliente cadastrado, mas a config (ou o bot) está inválida: quem é e por quê (sem dado pessoal)
 export function clienteInvalidoPorPhoneId(phoneId) {
@@ -149,12 +163,12 @@ export function senhasRepetidas(env = process.env, lista = CLIENTES) {
 }
 
 // Cliente dono do número que recebeu a mensagem. Desconhecido, inativo ou ambíguo = null.
+// N-37: só clientes ativos disputam o número; um inativo com o mesmo phoneId não derruba o ativo.
 export function clientePorPhoneId(phoneId) {
   if (!phoneId) return null;
-  const achados = clientesValidos().filter(c => lerEnv(c.env.phoneId) === String(phoneId));
+  const achados = clientesValidos().filter(c => c.ativo === true && lerEnv(c.env.phoneId) === String(phoneId));
   if (achados.length > 1) { log("phone_id_em_mais_de_um_cliente", { clientes: achados.map(c => c.slug) }, "erro"); return null; }
-  const c = achados[0];
-  return c && c.ativo !== false ? c : null;
+  return achados[0] || null;
 }
 
 const stores = new Map();

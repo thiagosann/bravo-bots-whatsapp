@@ -103,6 +103,15 @@ test("store e webhook contra Redis real (ponte REST local)", { skip: pular }, as
   for (let i = 0; i < 305; i++) await st.registrarSaida(wa, { texto: "x" + i });
   assert.equal(await cli.cmd(["LLEN", P + `cv:${idConversa(wa)}`]), 300, "LTRIM real");
 
+  // N-39: trava com dono pelo script Lua (EVAL) num Redis de verdade
+  const dono = await st.travar("ct:" + wa, 20);
+  assert.ok(dono); assert.equal(await st.travar("ct:" + wa, 20), null);
+  assert.equal(await cli.cmd(["GET", P + "lk:ct:" + wa]), dono);
+  assert.equal(await st.destravar("ct:" + wa, "dono-errado"), false, "EVAL compara o dono");
+  assert.equal(await cli.cmd(["GET", P + "lk:ct:" + wa]), dono);
+  assert.equal(await st.destravar("ct:" + wa, dono), true);
+  assert.equal(await cli.cmd(["EXISTS", P + "lk:ct:" + wa]), 0);
+
   // falhas
   await st.guardarFalha({ value: { messages: [{ id: "f1" }] }, motivo: "t", wa, msgId: "f1" });
   await st.guardarFalha({ value: { messages: [{ id: "f2" }] }, motivo: "t", wa: outro, msgId: "f2" });

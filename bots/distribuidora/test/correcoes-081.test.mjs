@@ -146,7 +146,7 @@ test("BUG-31/32: 'agoa', 'galões', 'quero 3 garrafões', 'botijao grande' acham
   for (const dig of ["galões", "quero 3 garrafões", "botijao grande"]) {
     de = novoCliente(); await post(de, T("oi"));
     r = await post(de, T(dig));
-    assert.equal(await etapa(de), "qtd", dig);
+    assert.equal(await etapa(de), dig === "quero 3 garrafões" ? "mais" : "qtd", dig); // 0.9.0 (BUG-48): "3" já é a quantidade
   }
   for (const ruim of ["pizza", "gelo", "carvão", "cerveja gelada"]) {
     de = novoCliente(); await post(de, T("oi"));
@@ -229,11 +229,11 @@ test("BUG-44: trava presa além da espera = a mensagem não é perdida: 500 para
   const antes = { ...wh.TRAVA_CONTATO };
   wh.TRAVA_CONTATO.esperaMs = 120;
   try {
-    assert.ok(await store.travar("ct:" + de, 20)); // outra chamada "presa" com o contato
+    const dono = await store.travar("ct:" + de, 20); assert.ok(dono); // outra chamada "presa" com o contato
     const r = await post(de, L("prod:gas13"), { id: "wamid.trava.1" });
     assert.equal(r.status, 500); assert.equal(r.cliente.length, 0);
     assert.equal(await etapa(de), "produto", "nada aplicado");
-    await store.destravar("ct:" + de);
+    await store.destravar("ct:" + de, dono);
     const r2 = await post(de, L("prod:gas13"), { id: "wamid.trava.1" }); // reenvio da Meta (mesmo id)
     assert.equal(r2.status, 200); assert.equal(await etapa(de), "qtd");
   } finally { Object.assign(wh.TRAVA_CONTATO, antes); }

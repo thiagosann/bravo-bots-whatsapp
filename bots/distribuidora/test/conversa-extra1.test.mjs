@@ -328,12 +328,12 @@ test("'gaz' (erro de digitação de gás) mostra as opções de gás em vez de d
   assert.ok(ops.length && ops.every(id => id.startsWith("prod:gas")), "oferece só o gás: " + ops);
 });
 
-test("'quero 2 botijões' (plural) acha o botijão de gás", async () => {
+test("'quero 2 botijões' (plural) acha o botijão de gás (0.9.0, BUG-48: e já anota as 2 unidades)", async () => {
   const de = novoCliente();
   await post(de, T("oi"));
   const r = await post(de, T("quero 2 botijões"));
-  assert.equal(await etapa(de), "qtd");
-  assert.match(tudo(r), /Gás P13/);
+  assert.equal(await etapa(de), "mais");
+  assert.match(tudo(r), /2x Gás P13/);
 });
 
 test("cumprimentos em qualquer caixa e com emoji não viram produto, endereço nem nome", async () => {

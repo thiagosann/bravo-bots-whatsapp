@@ -66,8 +66,15 @@ function memCmd([c, k, ...a]) {
   if (c === "ZREMRANGEBYSCORE") { const z = zset(); const max = Number(a[1]); let n = 0; for (const [m, sc] of z) if (sc <= max) { z.delete(m); n++; } if (!z.size) mem.delete(k); return n; }
   if (c === "ZREVRANGE") { const ord = [...zset()].sort((x, y) => y[1] - x[1] || (y[0] < x[0] ? -1 : 1)); const fim = Number(a[1]) < 0 ? ord.length : Number(a[1]) + 1; const sel = ord.slice(Number(a[0]), fim); return a.includes("WITHSCORES") ? sel.flatMap(([m, sc]) => [m, String(sc)]) : sel.map(x => x[0]); }
   if (c === "EXPIRE") return mem.has(k) ? 1 : 0;
+  if (c === "EVAL" && k === SOLTAR_TRAVA) { const [, chave, dono] = a; if (mem.get(chave) === String(dono)) { mem.delete(chave); return 1; } return 0; }
   throw new Error("memCmd: " + c);
 }
+
+// N-39: soltar a trava só se ela ainda for de quem a pegou (valor aleatório guardado na trava). Script Lua pelo EVAL do
+// Upstash (uma ida, atômico). Se o comando for recusado (plano sem EVAL), cai para GET + comparação + DEL: há uma janela
+// de milissegundos entre o GET e o DEL em que a trava poderia vencer e ser pega por outro; é raro e o pior caso é o de
+// antes (duas mensagens do mesmo contato juntas), com o pedido protegido pela chave de idempotência.
+const SOLTAR_TRAVA = 'if redis.call("GET", KEYS[1]) == ARGV[1] then return redis.call("DEL", KEYS[1]) else return 0 end';
 
 // N-27: contador com prazo numa ida só: "SET chave 0 EX seg NX" cria a chave JÁ com o prazo (só se não existir) e o INCR
 // soma. Não existe mais o caso "INCR deu certo e o EXPIRE falhou" (chave sem prazo = bloqueio de senha para sempre).
@@ -84,6 +91,7 @@ const idChave = (c) => crypto.createHash("sha256").update("pedido|" + String(c))
 const idLimite = (wa) => crypto.createHash("sha256").update("limite|" + String(wa)).digest("hex").slice(0, 20);
 export const MAX_MSGS_CONVERSA = 300;
 export const MAX_FALHAS = 200;
+export const MAX_FALHAS_CONTATO = 5;
 const RANK = { enviada: 1, entregue: 2, lida: 3, falhou: 4 };
 const agoraMs = () => relogio.agora().getTime();
 const minutoAtual = () => Math.floor(agoraMs() / 60000);
@@ -135,9 +143,13 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     async liberarMensagem(msgId) { await cmd("DEL", k(`m:${msgId}`)); },
     async contarTentativa(msgId) { const [n] = await pipe([["INCR", k(`tf:${msgId}`)], ["EXPIRE", k(`tf:${msgId}`), "86400"]]); return n; },
     // Fila de falhas (7 dias, no máximo 200). Guarda o `value` bruto da mensagem: tem dado pessoal, nunca vai para o log.
+    // N-40: no máximo MAX_FALHAS_CONTATO itens do mesmo contato (rajada de um número não empurra as falhas dos outros).
+    // Devolve false quando não guardou.
     async guardarFalha({ value, motivo, wa = "", msgId = "" }) {
+      if (wa && (await st.falhas()).filter(f => f.wa === wa).length >= MAX_FALHAS_CONTATO) return false;
       const item = JSON.stringify({ id: crypto.randomUUID(), em: agoraMs(), motivo: String(motivo || "erro").slice(0, 60), wa, msgId, value });
       await pipe([["LPUSH", k("falhas"), item], ["LTRIM", k("falhas"), "0", String(MAX_FALHAS - 1)], ["EXPIRE", k("falhas"), String(7 * 86400)]]);
+      return true;
     },
     async falhas() { return ((await cmd("LRANGE", k("falhas"), "0", "-1")) || []).map(x => { try { return { ...JSON.parse(x), _raw: x }; } catch { return null; } }).filter(Boolean); },
     async contarFalhas() { return Number((await cmd("LLEN", k("falhas"))) || 0); },
@@ -222,14 +234,24 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
         ["SET", k("cvi:v"), `${agoraMs()}.${crypto.randomBytes(3).toString("hex")}`, "EX", String(RET_CV)]]);
     },
 
-    async travar(chave, seg) { return (await cmd("SET", k(`lk:${chave}`), "1", "NX", "EX", String(seg))) === "OK"; },
-    async destravar(chave) { await cmd("DEL", k(`lk:${chave}`)); },
+    // N-39: devolve o "dono" (valor aleatório) se pegou a trava, ou null. Soltar exige o mesmo dono.
+    async travar(chave, seg) { const dono = crypto.randomBytes(12).toString("hex"); return (await cmd("SET", k(`lk:${chave}`), dono, "NX", "EX", String(seg))) === "OK" ? dono : null; },
+    async destravar(chave, dono) {
+      if (!dono) return false;
+      const kk = k(`lk:${chave}`);
+      try { return Number(await cmd("EVAL", SOLTAR_TRAVA, "1", kk, String(dono))) > 0; }
+      catch (err) { if (err?.code !== "redis_cmd") throw err; }
+      if ((await cmd("GET", kk)) !== String(dono)) return false; // sem EVAL: GET + comparação + DEL
+      return (await cmd("DEL", kk)) > 0;
+    },
     // a chave de idempotência pode ter o telefone (reserva sem `s.chave`): no nome da chave vai só um hash dela
     async reservarPedido(chave) { return (await cmd("SET", k(`pk:${idChave(chave)}`), "1", "NX", "EX", "86400")) === "OK"; },
     async liberarPedido(chave) { await cmd("DEL", k(`pk:${idChave(chave)}`)); },
     // true na primeira mensagem do contato (dentro do prazo de retenção)
     async novoContato(wa) { return (await cmd("SET", k(`c:${wa}:v`), "1", "NX", "EX", String(RET))) === "OK"; },
     // true se a equipe já foi avisada de "atendente" deste contato nos últimos `seg` segundos
+    // N-34: true só na 1ª vez dentro do prazo (marca sem dado pessoal: ex. "cs:<n do pedido>")
+    async primeiraVezPorPrazo(marca, seg) { return (await cmd("SET", k(`pz:${marca}`), "1", "NX", "EX", String(seg))) === "OK"; },
     async atendenteRecente(wa, seg = 600) { return (await cmd("SET", k(`at:${wa}`), "1", "NX", "EX", String(seg))) !== "OK"; },
     // BUG-04: `dia` = dia da entrega (agendado: o da abertura). O pedido aparece no painel desse dia e também no do
     // dia em que foi feito (`diaPedido`), lá marcado como agendado.
@@ -266,6 +288,15 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
       const ns = (await cmd("LRANGE", k(`d:${dia}`), "0", "-1")) || [];
       if (!ns.length) return [];
       const vs = (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || []; // 1 LRANGE + 1 MGET por recarga
+      return vs.filter(Boolean).map(v => JSON.parse(v));
+    },
+    // Pedidos de vários dias (tela do atendente: hoje e os anteriores) sem repetir o agendado que está em 2 dias.
+    // 1 pipeline de LRANGE (1 comando por dia) + 1 MGET.
+    async pedidosDosDias(dias) {
+      const listas = await pipe(dias.map(d => ["LRANGE", k(`d:${d}`), "0", "-1"]));
+      const ns = [...new Set(listas.flatMap(l => l || []))];
+      if (!ns.length) return [];
+      const vs = (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || [];
       return vs.filter(Boolean).map(v => JSON.parse(v));
     },
     async ultimoPedido(wa) { const [n] = (await cmd("LRANGE", k(`c:${wa}:p`), "0", "0")) || []; const p = n ? await st.getPedido(n) : null; return p && p.telefone === wa ? p : null; },
@@ -373,7 +404,7 @@ export function criarStore(slug, { retencaoDias = 90, fuso, retencaoConversasDia
     // + 1 MGET dos pedidos + 4 da lista de conversas (se ligada).
     async resumoAdmin({ conversas = true, dias = 7 } = {}) {
       const hoje = st.hoje(), ds = Array.from({ length: dias }, (_, i) => somaDias(hoje, -i));
-      const CONT = ["aviso_falhou", "equipe_vazia", "msg_falhou", "envio_falhou", "ia_chamada", "ia_falhou", "ia_bloqueada"];
+      const CONT = ["aviso_falhou", "equipe_vazia", "msg_falhou", "envio_falhou", "ia_chamada", "ia_falhou", "ia_bloqueada", "avisos_suprimidos"];
       const r = await pipe([...ds.map(d => ["LRANGE", k(`d:${d}`), "0", "-1"]), ["MGET", ...CONT.map(x => k(`f:${hoje}:${x}`))], ["LLEN", k("falhas")], ["GET", k("ult_webhook")], ["GET", k("ia:pausa")]]);
       const ns = [...new Set(r.slice(0, dias).flatMap(l => l || []))];
       const vs = ns.length ? (await cmd("MGET", ...ns.map(n => k(`p:${n}`)))) || [] : [];

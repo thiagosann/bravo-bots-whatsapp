@@ -12,7 +12,7 @@ export const temEnv = (ns, env = process.env) => valorDe(ns, env) !== "";
 export const tamanhoEnv = (ns, env = process.env) => valorDe(ns, env).length; // só o tamanho, nunca o valor
 export const redisEnv = (env = process.env) => !!((env.KV_REST_API_URL && env.KV_REST_API_TOKEN) || (env.UPSTASH_REDIS_REST_URL && env.UPSTASH_REDIS_REST_TOKEN));
 export const envDoSlug = (slug) => String(slug).toUpperCase().replace(/-/g, "_");
-export const situacao = (c) => (c?.ativo === false ? "inativo" : c?.status === "producao" ? "producao" : "teste");
+export const situacao = (c) => (c?.ativo !== true ? "inativo" : c?.status === "producao" ? "producao" : "teste");
 export const NOME_SITUACAO = { teste: "teste", producao: "produção", inativo: "inativo" };
 
 const VERCEL = "Vercel › projeto › Settings › Environment Variables";
@@ -104,7 +104,7 @@ export function checklist(cfg, { env = process.env, origem = "", ultimoWebhook, 
     `Preencha horario.semana em ${arq} (sem horário o bot atende 24 h; se for de propósito, ignore este item).`, dias.length ? `dias: ${dias.join(", ")}` : "");
   add("privacidade", "Aviso de privacidade com contato ou link (N-7)", !!(cfg?.privacidade?.contato || cfg?.privacidade?.link),
     `Preencha privacidade.contato (ex.: "a gerência pelo (88) ...") e/ou privacidade.link (política do cliente) em ${arq}.`);
-  add("ativo", "Cliente ativo", cfg?.ativo !== false, `O bot fica em silêncio e o painel não abre. Com o OK do Thiago, mude ativo: true em ${arq} e publique.`);
+  add("ativo", "Cliente ativo", cfg?.ativo === true, `O bot fica em silêncio e o painel não abre. Com o OK do Thiago, mude ativo: true em ${arq} e publique.`);
   itens.push({ id: "status", titulo: "Status", estado: "info", detalhe: cfg?.status === "producao" ? "produção" : "teste (só o número de teste da Meta e celulares cadastrados)", faca: "" });
   for (const g of itensGlobais(env)) itens.push(g);
   return itens;
@@ -123,6 +123,8 @@ export function alertasCliente(cfg, resumo, env = process.env) {
   if (senhasRepetidas(env).clientes.has(cfg?.slug)) a.push("senha do painel repetida (igual à de outro painel ou à do admin): painel desligado");
   if (!temEnv(e.equipe, env) || resumo?.contadores?.equipe_vazia) a.push("equipe vazia: avisos de pedido não saem");
   if (resumo?.contadores?.aviso_falhou) a.push(`avisos que falharam hoje: ${resumo.contadores.aviso_falhou}`);
+  // N-35: passou do teto diário de avisos à equipe (limites.avisosEquipeDia): os avisos acima dele não foram enviados
+  if (resumo?.contadores?.avisos_suprimidos) a.push(`teto de avisos à equipe atingido hoje: ${resumo.contadores.avisos_suprimidos} aviso(s) não enviado(s) (confira o painel; limite em limites.avisosEquipeDia)`);
   if (resumo?.falhasNaFila) a.push(`mensagens com erro na fila: ${resumo.falhasNaFila}`);
   return a;
 }

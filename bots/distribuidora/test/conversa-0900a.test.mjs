@@ -59,7 +59,7 @@ test("lanchonete: escolha por texto ('retirada', 'RETIRADA!', 'Entrega 😋') e 
   }
 });
 
-test("escolha genérica por frase ou parte do nome ('entrega por favor', 'vou retirar', 'construção', 'quero tintas') vale como a opção", { todo: "BUG-45: a escolha genérica só aceita a opção inteira (ou o número); 'entrega por favor', 'vou retirar', 'construção' (para 'Construção (básico)') e 'quero tintas' repetem a pergunta, enquanto o pagamento já aceita 'no pix' (BUG-30)" }, async () => {
+test("escolha genérica por frase ou parte do nome ('entrega por favor', 'vou retirar', 'construção', 'quero tintas') vale como a opção", /* BUG-45: corrigido na 0.9.0 */ async () => {
   for (const [k, ate, dito, etapaDepois] of [["lanche", "g:modo", "entrega por favor", "endereco"], ["lanche", "g:modo", "vou retirar", "endereco"], ["lanche", "g:modo", "pode ser entrega", "endereco"],
     ["loja", "g:categoria", "construção", "g:procura"], ["loja", "g:categoria", "quero tintas", "g:procura"], ["loja", "g:recebimento", "retirar", "nome"]]) {
     const de = cliente();
@@ -220,7 +220,7 @@ test("salão: serviço por texto (nome, apelido, maiúscula, plural e erro de di
   assert.match(tudo(r), /Primeiro escolha o serviço/);
 });
 
-test("salão: serviço com pontuação ou emoji ('barba!', 'Barba 💈', 'quero a barba por favor') acha o serviço pelo nome", { todo: "BUG-47: 'barba!' e 'Barba 💈' respondem 'Temos mais de uma opção' (a pontuação/emoji impede o nome exato; 'barba' sozinha funciona)" }, async () => {
+test("salão: serviço com pontuação ou emoji ('barba!', 'Barba 💈', 'quero a barba por favor') acha o serviço pelo nome", /* BUG-47: corrigido na 0.9.0 */ async () => {
   for (const dito of ["barba!", "Barba 💈", "barba.", "quero a barba por favor"]) {
     const de = cliente(); await say("salao", de, T("oi"));
     await say("salao", de, T(dito));

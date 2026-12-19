@@ -5,10 +5,14 @@
 //   3. pedidos "novo"
 //   4. pedidos "saiu" (saiu para entrega)
 // Dentro de cada grupo, quem espera há mais tempo vem primeiro. Pedido agendado para outro dia não entra (só a contagem).
+// Pedido de dia anterior (até DIAS_ANTERIORES_FILA) ainda "novo"/"saiu" entra, marcado com `deDia` (esquecido não some).
 // Só o essencial vai para o navegador: nada de telefone completo (conversa usa o telefone mascarado; pedido, só o id da conversa).
 import { brl, pagNome } from "./fluxo.js";
+import { somaDias } from "./tempo.js";
 
 export const ORDEM_GRUPOS = ["atendente", "assumida", "novo", "saiu"];
+// Pedidos de dias anteriores ainda "novo"/"saiu" entram na fila (até 2 dias antes), com a data no cartão.
+export const DIAS_ANTERIORES_FILA = 2;
 const corta = (s, n) => { const t = String(s ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? t.slice(0, n - 1) + "…" : t; };
 const ms = (v) => (typeof v === "number" ? v : Date.parse(v || "")) || 0;
 
@@ -39,15 +43,16 @@ export function montarFila({ pedidos = [], conversas = [], dia, cfg, R, idConver
       desde: precisa ? ms(x.em) : ms(s.assumidoEm) || ms(x.em),
     };
   });
-  const doDia = pedidos.filter(p => !p.dia || p.dia === dia);
+  const desde = somaDias(dia, -DIAS_ANTERIORES_FILA);
+  const doDia = pedidos.filter(p => !p.dia || (p.dia <= dia && p.dia >= desde));
   const ps = doDia.filter(p => p.status === "novo" || p.status === "saiu").map(p => ({
     tipo: "pedido", grupo: p.status, n: p.n, status: p.status, rotulo: R[p.status] || p.status,
     itens: resumoItens(p), total: p.itens?.length || "pagamento" in p ? brl(p.total) : "", pagamento: "pagamento" in p ? pagNome(cfg, p.pagamento) : "",
-    endereco: enderecoCurto(p), nome: corta(p.nomeCliente, 40), agendado: p.agendado || "", pediuCancelar: !!(p.pediuCancelar && p.status === "saiu"),
+    endereco: enderecoCurto(p), nome: corta(p.nomeCliente, 40), agendado: p.agendado || "", deDia: p.dia && p.dia < dia ? p.dia : "", pediuCancelar: !!(p.pediuCancelar && p.status === "saiu"),
     conversa: comConversas && p.telefone && !p.anonimizadoEm ? idConversaDe(p.telefone) : null,
     // "saiu" conta desde que saiu (última mudança de status); "novo", desde que foi feito
     desde: p.status === "saiu" ? ms(p.atualizadoEm) || ms(p.criadoEm) : ms(p.criadoEm),
   }));
   const fila = [...cs, ...ps].sort((a, b) => ORDEM_GRUPOS.indexOf(a.grupo) - ORDEM_GRUPOS.indexOf(b.grupo) || a.desde - b.desde || Number(a.n || 0) - Number(b.n || 0));
-  return { fila, outrosDias: pedidos.length - doDia.length };
+  return { fila, outrosDias: pedidos.filter(p => p.dia && p.dia > dia).length };
 }

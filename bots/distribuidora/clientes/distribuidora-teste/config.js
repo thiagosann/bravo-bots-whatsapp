@@ -20,7 +20,7 @@ export default {
 
   produtos: [
     // apelidos (BUG-13/OBS-06): sugestão para a distribuidora real conferir
-    { id: "gas13", nome: "Gás P13 (13 kg)", preco: 110.0, apelidos: ["botijão", "botijao", "p13", "gás de cozinha"] },
+    { id: "gas13", nome: "Gás P13 (13 kg)", preco: 110.0, apelidos: ["botijão", "botijao", "bujão", "bujao", "p13", "gás de cozinha"] },
     { id: "gas45", nome: "Gás P45 (45 kg)", preco: 420.0, apelidos: ["p45"] },
     { id: "agua20", nome: "Água 20 L (galão)", preco: 14.0, apelidos: ["galão", "galao", "garrafão", "garrafao"] },
     { id: "agua10", nome: "Água 10 L", preco: 9.0 },

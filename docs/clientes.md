@@ -113,7 +113,7 @@ E segue o **tipo de atendimento** do bot (marcas `// [atendimento ...]` no `_mod
 
 | Campo | O que preencher |
 |---|---|
-| `ativo` | nasce `false` (OBS-27): o bot não atende e o painel não abre. Mude para `true` só depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago |
+| `ativo` | **obrigatório** desde a 0.9.0 (N-37): `true` ou `false`; sem a linha o cliente é recusado (não atende nem abre painel). Nasce `false` (OBS-27): o bot não atende e o painel não abre. Mude para `true` só depois de trocar os produtos de exemplo, conferir tudo e ter o OK do Thiago. Cliente inativo que repita variável ou número de um ativo sai sozinho (o ativo continua). Slugs reservados: `demo`, `admin`, `api` |
 | `status` | `"teste"` (padrão) ou `"producao"`. Produção só com o OK do Thiago, e o bot também tem de estar `producao` (senão a config é recusada) |
 | `bot` | id do bot (pasta em `ramos/`). Bot inexistente ou inválido = cliente recusado na carga |
 | `nome` | nome mostrado ao cliente final e no painel (até 60 caracteres: entra na saudação) |
@@ -127,7 +127,7 @@ E segue o **tipo de atendimento** do bot (marcas `// [atendimento ...]` no `_mod
 | `conversas` | `true` (padrão) liga o dashboard de conversas e o registro das mensagens; `false` desliga |
 | `retencaoConversasDias` | prazo do histórico das conversas, contado da última atividade (padrão 30; proposta a aprovar; 1 a 365) |
 | `privacidade` | contato do responsável (até 200) e link da política (até 300); aparecem no aviso de privacidade |
-| `limites` | opcional (N-3): `{ msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 }` por contato (esses são os padrões) |
+| `limites` | opcional (N-3): `{ msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 }` por contato (esses são os padrões). `avisosEquipeDia` (N-35, 0.9.0): teto de avisos à equipe por dia **por cliente**, padrão 200; acima dele nada é enviado à equipe (o pedido fica no painel marcado "aviso não entregue" e o `/admin` mostra o alerta "teto de avisos à equipe"). **O valor final é decisão do Thiago** (custo de modelo fora da janela de 24 h × risco de perder aviso) |
 | `textos` | só os textos que este cliente quer diferentes dos do bot (mesmas chaves do MD; lista em `instrucoes-bot.md` §3.4 e `lib/textos.js`). Valem as mesmas regras do MD: chave desconhecida, marcador que a chave não aceita, texto acima do limite do WhatsApp ou texto de LGPD sem os marcadores obrigatórios = cliente recusado (`instrucoes-bot.md` §3.2 e §3.4) |
 | `ia` | `{ ativa: false }` (padrão). `true` só com `IA_ATIVA`/`ANTHROPIC_API_KEY` na Vercel e valor aprovado pelo Thiago (`instrucoes-bot.md` §5). Tetos opcionais (N-20): `maxPorDia` (100), `maxPorContatoDia` (5), `disjuntorFalhas` (5), `pausaMin` (10) |
 | `env` | **nomes** das variáveis da Vercel (já vêm preenchidos pelo script) |
@@ -268,7 +268,7 @@ Os botões fazem o mesmo que os do painel de pedidos (mesmas regras: novo → sa
 Digitar no campo "usuário" da senha o nome de quem atende (aparece em "Atendendo: Fulano" e nas notas da conversa).
 
 Atualização automática: a cada 30 s a tela pergunta só a versão (conversas + pedidos, **1 comando** no Redis) e só relê a
-fila quando algo mudou (**7 comandos**: versões, pedidos do dia, conversas). Aba escondida = 0; 10 min sem tocar na tela =
+fila quando algo mudou (**9 comandos** desde a 0.9.0: versões, pedidos de hoje e dos 2 dias anteriores ainda novo/saiu, conversas). Aba escondida = 0; 10 min sem tocar na tela =
 pausa até o próximo toque. Gravar pedido ou mudar status marca a versão dos pedidos na mesma ida ao Redis (+1 comando).
 
 **Custo no Upstash da tela do atendente** (mesmo cenário da seção 5: 30 conversas e 30 pedidos/dia, tela em uso 10 h/dia):

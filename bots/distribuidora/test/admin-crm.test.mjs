@@ -343,5 +343,5 @@ test("'Atualizar agora': POST com CSRF limpa o cache e volta para a tela (com o 
 
 test("versão 0.8.1 no package.json e em lib/versao.js", () => {
   const pkg = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-  assert.equal(pkg.version, "0.8.1"); assert.equal(VERSAO, "0.8.1");
+  assert.equal(pkg.version, "0.9.0"); assert.equal(VERSAO, "0.9.0");
 });

@@ -330,6 +330,7 @@ ${JS_BASE}${JS_TEMPOS_DEMO}
     return el("article", { class: "c " + p.grupo },
       el("div", { class: "topo-c" }, el("b", {}, "#" + p.n), el("span", { class: "tag" }, p.rotulo),
         p.agendado ? el("span", { class: "tag ag" }, "⏰ a partir das " + p.agendado) : null,
+        p.deDia ? el("span", { class: "tag nao" }, "de " + p.deDia.split("-").reverse().slice(0, 2).join("/")) : null,
         p.pediuCancelar ? el("span", { class: "tag nao" }, "cliente pediu para cancelar") : null,
         el("span", { class: "tempo" }, haQuanto(p.desde))),
       p.itens ? el("div", { class: "linha" }, p.itens) : null,

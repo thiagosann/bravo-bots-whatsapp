@@ -48,8 +48,16 @@ async function enviarSemQuebrar(ctx, to, m, oque, { registrarMsg = true } = {}) 
 // Se a Meta recusar (na hora ou depois, por status `failed`), envia o modelo aprovado `cfg.modeloAviso` quando
 // for aviso de pedido. Sem modelo configurado ou se ele também falhar: log + contador "aviso_falhou" do dia.
 // Devolve true se todos da equipe receberam (texto ou modelo aceito pela Meta).
+// N-35: teto diário de avisos à equipe por cliente (`limites.avisosEquipeDia`, padrão 200; valor final é decisão do Thiago).
+// Acima dele nada é enviado: só soma o contador "avisos_suprimidos" do dia (o /admin mostra alerta) e devolve false (o
+// pedido fica marcado "aviso não entregue" no painel). Números descartáveis não enchem o WhatsApp da loja nem geram modelo pago.
 async function avisarEquipe(ctx, texto, ped = null) {
   const equipe = ctx.equipe();
+  if (equipe.length && (await ctx.st.somar("avisos_equipe")) > limites(ctx.cfg).avisosEquipeDia) {
+    log("teto_avisos_equipe", { cliente: ctx.slug, pedido: ped?.n ?? null }, "aviso");
+    await ctx.st.somar("avisos_suprimidos");
+    return false;
+  }
   if (!equipe.length) { // BUG-03: variável da equipe vazia: erro visível (log sem dado pessoal + contadores do painel)
     log("equipe_vazia", { cliente: ctx.slug, pedido: ped?.n ?? null }, "erro");
     await ctx.st.somar("aviso_falhou"); await ctx.st.somar("equipe_vazia");
@@ -118,7 +126,8 @@ const dormir = (ms) => new Promise(r => setTimeout(r, ms));
 async function travarContato(ctx, de) {
   const fim = Date.now() + TRAVA_CONTATO.esperaMs;
   for (;;) {
-    if (await ctx.st.travar("ct:" + de, TRAVA_CONTATO.seg)) return;
+    const dono = await ctx.st.travar("ct:" + de, TRAVA_CONTATO.seg);
+    if (dono) return dono; // N-39: só quem pegou solta
     if (Date.now() >= fim) { const err = new Error("contato ocupado"); err.code = "contato_ocupado"; throw err; }
     await dormir(TRAVA_CONTATO.passoMs);
   }
@@ -129,10 +138,10 @@ async function processarMensagem(ctx, e, { reprocessar = false } = {}) {
   if (!e.de) { log("mensagem_sem_telefone", { cliente: ctx.slug }, "aviso"); return "sem remetente"; } // só BSUID
   if (!reprocessar && !(await ctx.st.iniciarMensagem(e.id))) return "repetida"; // já feita, em andamento (60 s) ou na fila de falhas
   try {
-    await travarContato(ctx, e.de);
+    const dono = await travarContato(ctx, e.de);
     let r;
     try { r = await tratarMensagem(ctx, e, { reprocessar }); }
-    finally { await ctx.st.destravar("ct:" + e.de).catch(() => {}); }
+    finally { await ctx.st.destravar("ct:" + e.de, dono).catch(() => {}); }
     await ctx.st.concluirMensagem(e.id);
     return r;
   } catch (err) {
@@ -176,7 +185,7 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
     await enviarSemQuebrar(ctx, e.de, { tipo: "texto", texto: T(cfg, "apagarFeito", { n }) + pend }, "apagar", { registrarMsg: false });
     return "apagado";
   }
-  if (r.cancelarPedido) await cancelarPedidoGravado(ctx, e, r);
+  if (r.cancelarPedido) await cancelarPedidoGravado(ctx, e, r, s);
   if (r.fechado) await st.delSessao(e.de); // BUG-17: fechado sem pedido agendado: a sessão antiga não continua
   if (r.consultarStatus) { // "cadê meu pedido": situação do último pedido do contato
     const p = await st.ultimoPedido(e.de);
@@ -186,7 +195,8 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
 
   if (r.pedido) {
     // trava por contato + chave de idempotência: um segundo "Confirmar" (ou reprocessamento) não cria outro pedido
-    if (!(await st.travar("conf:" + e.de, TRAVA_SEG))) { log("confirmacao_simultanea", { cliente: ctx.slug }, "aviso"); return "duplicado"; }
+    const donoConf = await st.travar("conf:" + e.de, TRAVA_SEG);
+    if (!donoConf) { log("confirmacao_simultanea", { cliente: ctx.slug }, "aviso"); return "duplicado"; }
     try {
       if (!(await st.reservarPedido(r.chave))) { log("confirmacao_repetida", { cliente: ctx.slug }, "aviso"); if (r.sessao) await st.setSessao(e.de, r.sessao); return "duplicado"; }
       if ((await st.pedidosHoje(e.de)) >= lim.pedidosPorDia) { // N-3: pedidos por contato por dia
@@ -204,7 +214,7 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
       if (wConf === null) naoEntregue.push("cliente"); else if (wConf) await st.marcarEnvio(wConf, { tipo: "confirmacao", n: ped.n });
       if (!(await avisarEquipe(ctx, textoEquipe(ped, cfg), ped))) naoEntregue.push("equipe");
       if (naoEntregue.length) await marcarAvisoFalhou(ctx, ped.n, naoEntregue);
-    } finally { await st.destravar("conf:" + e.de); }
+    } finally { await st.destravar("conf:" + e.de, donoConf); }
     for (const m of r.respostas) await enviarSemQuebrar(ctx, e.de, m, "resposta");
     return "pedido";
   }
@@ -229,8 +239,12 @@ async function tratarMensagem(ctx, e, { reprocessar = false } = {}) {
 // "novo": cancela de fato (status cancelado, sai do histórico do dia, anonimiza se o cliente pediu para apagar os dados),
 // avisa a equipe e responde `pedidoCancelado`. "saiu": NÃO cancela sozinho (a entrega já está na rua): marca o pedido com
 // `pediuCancelar` (o painel mostra), avisa a equipe e responde `cancelarSaiu`. Outro caso: fica a resposta do roteiro.
+// BUG-51: com atendente chamado/assumido (`r.manterAtendimento`) o mesmo vale, mas a sessão continua "humano" (o robô segue
+// em silêncio e a equipe continua com o cliente); sem pedido para cancelar fica a resposta neutra do roteiro.
+// N-34: o aviso "pediu para cancelar pedido que já saiu" vai à equipe no máximo 1 vez a cada 10 min por pedido (`cs:<n>`).
 export const CANCELAR_HORAS = 24;
-async function cancelarPedidoGravado(ctx, e, r) {
+export const TRAVA_AVISO_SAIU_SEG = 600;
+async function cancelarPedidoGravado(ctx, e, r, s = null) {
   const { st, cfg } = ctx;
   const p = await st.ultimoPedido(e.de);
   if (!p || !["novo", "saiu"].includes(p.status) || !(Date.now() - Date.parse(p.criadoEm) < CANCELAR_HORAS * 3600e3)) return;
@@ -245,25 +259,32 @@ async function cancelarPedidoGravado(ctx, e, r) {
     log("pedido_cancelado_pelo_cliente", { cliente: ctx.slug, pedido: p.n });
     await avisarEquipe(ctx, `❌ *Cliente cancelou o pedido #${p.n}*\n${quem}\nO pedido já está como Cancelado no painel: não precisa entregar.${painel}`);
     r.respostas = [{ tipo: "texto", texto: T(cfg, "pedidoCancelado", { n: p.n }) }];
+  } else if (!(await st.primeiraVezPorPrazo(`cs:${p.n}`, TRAVA_AVISO_SAIU_SEG))) { // N-34: já avisou há pouco
+    log("cliente_pediu_cancelar_saiu_repetido", { cliente: ctx.slug, pedido: p.n });
+    r.respostas = [{ tipo: "texto", texto: T(cfg, "cancelarSaiuDeNovo", { n: p.n }) }];
   } else {
     await st.salvarPedido({ ...p, pediuCancelar: true, atualizadoEm: agora });
     log("cliente_pediu_cancelar_saiu", { cliente: ctx.slug, pedido: p.n });
     await avisarEquipe(ctx, `⚠️ *Cliente pediu para cancelar o pedido #${p.n}*, que já está como "${T(cfg, "painelSaiu")}".\n${quem}\nO robô não cancelou: fale com o cliente e, se for o caso, cancele pelo painel.${painel}`);
     r.respostas = [{ tipo: "texto", texto: T(cfg, "cancelarSaiu", { n: p.n }) }];
   }
-  r.sessao = { etapa: "fim", itens: [], atualizado: Date.now() };
+  r.sessao = r.manterAtendimento && s ? { ...s, atualizado: Date.now() } : { etapa: "fim", itens: [], atualizado: Date.now() };
   r.fechado = false;
 }
 
 // Falha numa mensagem: até TENTATIVAS vezes pede reenvio à Meta (true = responder não-200);
 // depois guarda o `value` bruto na fila de falhas do cliente (painel: Reprocessar / Descartar) e para.
+// N-40: "contato_ocupado" (trava do contato) não é falha da mensagem: não conta tentativa nem vai para a fila (que guarda
+// dado pessoal); só pede o reenvio, e a Meta tenta de novo até a trava soltar. Na fila, no máximo MAX_FALHAS_CONTATO por contato.
 async function falhaDeMensagem(ctx, value, m, e, err) {
   const motivo = String(err?.code || err?.name || "erro");
+  if (motivo === "contato_ocupado") return true;
   try {
     const n = await ctx.st.contarTentativa(e.id);
     if (n < TENTATIVAS) return true;
     const { statuses, ...resto } = value;
-    await ctx.st.guardarFalha({ value: { ...resto, messages: [m] }, motivo, wa: e.de, msgId: e.id });
+    const guardou = await ctx.st.guardarFalha({ value: { ...resto, messages: [m] }, motivo, wa: e.de, msgId: e.id });
+    if (!guardou) log("fila_de_falhas_cheia_contato", { cliente: ctx.slug, motivo });
     await ctx.st.concluirMensagem(e.id, "f");
     await ctx.st.somar("msg_falhou");
     log("mensagem_na_fila_de_falhas", { cliente: ctx.slug, motivo });

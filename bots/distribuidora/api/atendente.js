@@ -3,7 +3,8 @@
 // atendente, conversas assumidas, pedidos novos, pedidos que saíram. HTML em lib/telas.js (htmlAtendente).
 // Endpoints JSON (mesma senha):
 //   GET  /painel/<slug>/atendente/estado   {v}: versão das conversas + dos pedidos (1 MGET; o navegador só relê a fila se mudou)
-//   GET  /painel/<slug>/atendente/fila     {v, fila, outrosDias}: 1 MGET + pedidos do dia (LRANGE + MGET) + conversas (4) = 7 comandos
+//   GET  /painel/<slug>/atendente/fila     {v, fila, outrosDias}: 1 MGET + pedidos de hoje e dos 2 dias anteriores (3 LRANGE num
+//        pipeline + 1 MGET) + conversas (4) = 9 comandos
 //   POST /painel/<slug>/atendente/acao     csrf, n, status = saiu | entregue | cancelado (mesma regra e aviso ao cliente do painel)
 // "Assumir" e "Responder" usam a tela e o endpoint de conversas que já existem (/painel/<slug>/conversas/acao e ?id=).
 // Tudo o que vem do cliente final é desenhado com textContent no navegador (nunca innerHTML).
@@ -11,7 +12,8 @@ import crypto from "node:crypto";
 import { resolver, entrar, csrfOk, tokenCsrf, comSeg, erroPainel, mudarStatus } from "./painel.js";
 import { mascarar } from "./conversas.js";
 import { idConversa } from "../lib/store.js";
-import { montarFila } from "../lib/fila.js";
+import { montarFila, DIAS_ANTERIORES_FILA } from "../lib/fila.js";
+import { somaDias } from "../lib/tempo.js";
 import { htmlAtendente, rotasPainel, rotulosStatus, cspComScript } from "../lib/telas.js";
 import { log } from "../lib/log.js";
 
@@ -44,7 +46,9 @@ export async function POST(request) {
 // Fila com dados reais. Exportada para os testes (a ordem é a de lib/fila.js).
 export async function filaDe(ctx) {
   const { st, cfg } = ctx, dia = st.hoje();
-  const [v, pedidos, convs] = await Promise.all([st.versaoAtendente(), st.pedidosDoDia(dia), ctx.conversas ? st.listarConversas() : []]);
+  // pedidos de hoje e dos DIAS_ANTERIORES_FILA dias antes (ainda "novo"/"saiu": esquecidos não somem da fila na virada do dia)
+  const dias = Array.from({ length: DIAS_ANTERIORES_FILA + 1 }, (_, i) => somaDias(dia, -i));
+  const [v, pedidos, convs] = await Promise.all([st.versaoAtendente(), st.pedidosDosDias(dias), ctx.conversas ? st.listarConversas() : []]);
   const conversas = convs.map(x => {
     const ent = x.meta?.u, sai = x.saida;
     const ultima = !sai || (ent && ent.em >= sai.em) ? ent : sai;

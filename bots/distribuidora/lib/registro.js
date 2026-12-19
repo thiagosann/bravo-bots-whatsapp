@@ -25,7 +25,7 @@ export function listarClientes({ clientes = CLIENTES, env = process.env } = {}) 
     if (!variaveis.token) variaveis.token = configurada("WHATSAPP_TOKEN", env);
     return {
       slug: c?.slug ?? null, nome: c?.nome ?? null, bot: c?.bot ?? null,
-      ativo: c?.ativo !== false, status: c?.status || "teste",
+      ativo: c?.ativo === true, status: c?.status || "teste",
       valido: erros.length === 0, erros,
       variaveis, phoneIdConfigurado: variaveis.phoneId,
       ia: c?.ia?.ativa === true,

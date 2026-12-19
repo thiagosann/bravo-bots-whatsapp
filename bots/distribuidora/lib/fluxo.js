@@ -183,13 +183,18 @@ const reRepasse = new WeakMap();
 export const MAX_FRASE_CURTA = 60;
 const PEDIDO_HUMANO = "quero|queria|quer|preciso|precisava|precisando|gostaria|desejo|pode|poderia|podia|me|chama|chame|chamar|passa|passe|passar|transfere|transfira|transferir|manda|mande|falar|fala|conversar";
 const CORTESIA = "por favor|porfavor|pf|pfv|pls|agora|urgente|ja|rapido|aqui|pra mim|ai";
-function pedeHumano(cfg, t, tp) {
+// N-42: em etapa de texto livre (endereço, referência, nome, pergunta do MD), a palavra solta não chama: "falar com o
+// porteiro, pessoa gente boa" é referência. Lá só vale a frase de intenção inteira: verbo de pedido + só palavras de ligação
+// + a palavra ("preciso de um atendente", "quero falar com uma pessoa de verdade"), a palavra exata, cortesia ou frase do MD.
+const LIGACAO = "ajuda|ajude|ajudar|arruma|arranja|falar|conversar|com|o|a|um|uma|de|do|da|pra|para|me|passa|passar|chama|chamar|algum|alguma|ser|atendido|atendida|por|favor|agora|ja";
+function pedeHumano(cfg, t, tp, livre = false) {
   const b = botDe(cfg);
   if (!reRepasse.has(b)) {
     const pal = b.repasse.palavras.map(escRe).join("|");
     reRepasse.set(b, {
       exata: pal ? new RegExp(`^(quero )?(falar com )?(o |a |um |uma )?(${pal})$`) : null,
       pedido: pal ? new RegExp(`\\b(${PEDIDO_HUMANO})\\b( \\S+){0,4} (${pal})\\b`) : null,
+      intencao: pal ? new RegExp(`^(eu )?(${PEDIDO_HUMANO})( (${LIGACAO}))* (${pal})( (de verdade|real|${CORTESIA}))*$`) : null,
       cortesia: pal ? new RegExp(`^(o |a |um |uma )?(${pal})( (${CORTESIA}))+$`) : null,
       frases: b.repasse.frases.map(f => semPont(f)).filter(Boolean).map(f => new RegExp(`(^| )${escRe(f)}( |$)`)),
     });
@@ -197,13 +202,29 @@ function pedeHumano(cfg, t, tp) {
   const re = reRepasse.get(b);
   if ((re.exata && (re.exata.test(t) || re.exata.test(tp))) || b.repasse.frases.includes(t) || b.repasse.frases.includes(tp)) return true;
   if (!tp || tp.length > MAX_FRASE_CURTA) return false;
-  return !!((re.pedido && re.pedido.test(tp)) || (re.cortesia && re.cortesia.test(tp)) || re.frases.some(f => f.test(tp)));
+  const pedido = livre ? re.intencao : re.pedido;
+  return !!((pedido && pedido.test(tp)) || (re.cortesia && re.cortesia.test(tp)) || re.frases.some(f => f.test(tp)));
 }
 const RE_CANCELAR = /^(eu )?(quero |pode |por favor |pfv )?(cancela|cancelar|cancele|cancelo|cancelamento)( (o |meu |esse |este |do )?pedido)?( por favor)?$/;
+// BUG-46: frases comuns de cancelar em mensagem curta (mesma lógica de frase curta do BUG-43): começa pelo verbo
+// ("cancela aí", "cancelar o horário"), verbo de pedido + até 3 palavras + cancelar ("preciso cancelar", "quero cancelar o gás"),
+// desistir ("desisti", "desisti do pedido") e "não quero mais" (sem "nada": "não quero mais nada" é "só isso").
+// Nome/endereço com a palavra no meio ("Rua da Cancela, 10") não casa: a frase tem de começar pelo verbo ou pelo pedido.
+const VERBO_CANCELAR = "cancela|cancelar|cancele|cancelem|cancelo|cancelamento";
+const RE_CANCELAR_FRASE = new RegExp([
+  `^(${VERBO_CANCELAR})( \\S+){0,4}$`,
+  `^(eu )?(entao )?(quero|queria|preciso|precisava|gostaria|desejo|pode|poderia|podia|vou|vamos|da pra|tem como|consegue|quero mesmo)( de)?( \\S+){0,2} (${VERBO_CANCELAR})( \\S+){0,4}$`,
+  `^(eu )?(ja )?(desisti|desisto|vou desistir|quero desistir|resolvi desistir)( \\S+){0,4}$`,
+  `^(eu )?(nao|n) (quero|vou querer|preciso) mais( (o|a|esse|essa|este|meu|minha|pedido|gas|agua|isso|nao|obrigad[oa]))*$`,
+].join("|"));
+export const querCancelar = (tp) => RE_CANCELAR.test(tp) || (!!tp && tp.length <= MAX_FRASE_CURTA && RE_CANCELAR_FRASE.test(tp));
 const RE_VOLTAR = /^(voltar|volta|volte|anterior|etapa anterior)$/;
 const RE_MENU = /^(menu|inicio|recomecar|novo pedido)$/;
 const MAIS_SIM = new Set([...SIM, "adicionar outro", "adicionar", "mais", "outro", "quero mais"]);
 const MAIS_NAO = new Set([...NAO, "nao, continuar", "continuar", "so isso", "e so isso", "nada", "nao quero mais", "finalizar"]);
+// BUG-52: "é só isso mesmo", "mais nada", "pode fechar", "por enquanto não" (frase curta, só palavras de encerrar)
+const RE_MAIS_NAO = /^(nao,? )?(e )?(so )?(isso|isto)( mesmo| ai| so| por enquanto| por hoje)?( obrigad[oa]| valeu)?$|^(e )?so( isso)?( mesmo)?$|^(mais )?nada( mais)?( nao)?( obrigad[oa]| valeu)?$|^(pode )?(fechar|finalizar|encerrar|terminar|seguir|continuar)( o pedido| ai| entao)?$|^(por enquanto|por hoje|agora) (nao|e so|so isso|e so isso|nada)$|^(nao|n) (obrigad[oa]|valeu|precisa|preciso)$|^nao (quero )?mais nada$|^ta bom (assim|so isso)$|^(so|somente|apenas) (esse|essa|este|esta|isso)$/;
+const maisNao = (t, tp) => MAIS_NAO.has(t) || MAIS_NAO.has(tp) || (tp.length <= MAX_FRASE_CURTA && RE_MAIS_NAO.test(tp));
 const SEM_REF = new Set([...NAO, "nenhuma", "nenhum", "sem", "sem referencia", "nao tem", "nao ha", "pular", "-", "nada"]);
 const SEM_TROCO = new Set([...NAO, "sem troco", "nao preciso", "nao precisa", "nao preciso de troco", "nao precisa de troco", "sem", "nenhum", "nada", "valor certo", "trocado"]);
 const NAO_E_NOME = new Set([...SIM, ...NAO, "pode usar", "certo", "beleza", "blz", "esse", "este", "usar", "ajuda", "horario", "menu", "obrigado", "obrigada", "valeu"]);
@@ -211,19 +232,40 @@ const NAO_E_NOME = new Set([...SIM, ...NAO, "pode usar", "certo", "beleza", "blz
 const SAUDACAO = /^(oi|ola|opa|eai|e ai|bom dia|boa tarde|boa noite|tudo bem|tudo bom|obrigad[oa]|valeu|alo|hello|hi)\b/;
 const RE_HORARIO = /^(qual (e )?o )?horarios?( de (funcionamento|atendimento|entrega))?$|^que horas (voces )?(abre|abrem|fecha|fecham)$|^(esta|ta|estao|tao|voces estao) abert[oa]s?$/;
 const RE_AJUDA = /^(ajuda|help|socorro|como funciona|comandos|opcoes)$/;
-const RE_STATUS = /^(cade|kd|onde (esta|ta|anda)|qual (e )?o status d[oe]|status d[oe]|como (esta|ta)) (o )?(meu )?(pedido|entrega)$|^(status|meu pedido|status do pedido|cade meu pedido|cade o pedido)$/;
+// BUG-53: a palavra do ramo também vale ("cadê meu orçamento", "cadê meu horário", "status do agendamento")
+const OBJ_STATUS = "pedido|entrega|orcamento|horario|agendamento|solicitacao|encomenda|reserva";
+const RE_STATUS = new RegExp(`^(cade|kd|onde (esta|ta|anda)|qual (e )?o status d[oe]|status d[oe]|como (esta|ta)) (o )?(meu |minha )?(${OBJ_STATUS})$|^(status|status do pedido|cade meu pedido|cade o pedido)$|^(meu|minha) (${OBJ_STATUS})$`);
 // BUG-38: "cadê meu pedido" dentro de frase curta ("cadê meu pedido, já faz 2 horas", "gostaria de saber onde está meu pedido")
-const RE_STATUS_FRASE = /\b(cade|kd|onde (esta|ta|anda|fica)|status d[oe]|como (esta|ta)) (o )?(meu )?(pedido|entrega)\b/;
+const RE_STATUS_FRASE = new RegExp(`\\b(cade|kd|onde (esta|ta|anda|fica)|status d[oe]|como (esta|ta)) (o |a )?(meu |minha )?(${OBJ_STATUS})\\b`);
 const querStatus = (tp) => RE_STATUS.test(tp) || (tp.length <= MAX_FRASE_CURTA && RE_STATUS_FRASE.test(tp));
 export const textoAjuda = TEXTOS_PADRAO.ajuda;
 
 // Produto pelo texto: nome exato/id, ou nome que contém o texto (3+ letras ou só números), ou apelido da config
+// BUG-47: o nome exato também vale sem pontuação nem emoji ("barba!", "Barba 💈") e sem cortesia no fim ("a barba por favor").
+// BUG-50: "gas 13", "gás 45", "P 13": o número do botijão desempata entre produtos achados pela palavra.
+const PREFIXO_PEDIDO = /^(eu )?(quero|queria|manda|mande|me ve|preciso de|bota|traz|traga)\s+/;
+const CORTESIA_FIM = /( (por favor|porfavor|pf|pfv|ai|visse|viu|oxe|agora|entao))+$/;
+const limparPedido = (x) => x.replace(PREFIXO_PEDIDO, "").replace(/^(um|uma|o|a)\s+/, "");
+const textoProduto = (p) => " " + [p.nome, ...(p.apelidos || [])].map(x => semPont(norm(x))).join(" ") + " ";
 function acharProdutos(cfg, t) {
-  t = t.replace(/^(eu )?(quero|queria|manda|mande|me ve|preciso de)\s+/, "").replace(/^(um|uma|o|a)\s+/, "");
+  t = limparPedido(t);
   if (!t) return [];
-  const exato = cfg.produtos.filter(p => norm(p.nome) === t || p.id === t || (p.apelidos || []).some(a => norm(a) === t));
+  const tl = limparPedido(semPont(t).replace(/\bp (\d{1,3})\b/g, "p$1")).replace(CORTESIA_FIM, "");
+  const exato = cfg.produtos.filter(p => norm(p.nome) === t || p.id === t || (p.apelidos || []).some(a => norm(a) === t)
+    || (tl && (semPont(norm(p.nome)) === tl || p.id === tl || (p.apelidos || []).some(a => semPont(norm(a)) === tl))));
   if (exato.length) return exato;
+  const achados = acharParecidos(cfg, t, tl);
+  const nums = (tl || "").match(/\b\d{1,3}\b/g);
+  if (nums && achados.length !== 1) { // BUG-50: só desempata (ou acha) se sobrar exatamente um produto com aquele número
+    const base = achados.length ? achados : cfg.produtos;
+    const comNum = base.filter(p => nums.every(n => new RegExp(` p?${n} `).test(textoProduto(p))));
+    if (comNum.length === 1) return comNum;
+  }
+  return achados;
+}
+function acharParecidos(cfg, t, tl) {
   if (t.length < 3 || /^\d+$/.test(t)) return []; // BUG-12: número solto não escolhe produto por coincidência
+  if (tl && tl !== t && cfg.produtos.some(p => norm(p.nome).includes(tl))) t = tl; // "barba!" = "barba"
   const porNome = cfg.produtos.filter(p => norm(p.nome).includes(t) || (p.apelidos || []).some(a => norm(a).includes(t)));
   if (porNome.length) return porNome;
   // "quero um botijão de gás": a frase contém um apelido inteiro
@@ -260,6 +302,27 @@ function porPalavra(cfg, t) {
     const voc = [p.nome, ...(p.apelidos || [])].flatMap(palavras);
     return qs.some(q => voc.some(v => parecida(q, v)));
   });
+}
+// BUG-48: quantidade dita junto do produto ("dois galão", "3 botijões", "quero 4 botijões"). Vale só com número (ou "dois"
+// a "vinte"; "um/uma" é artigo e continua perguntando) no começo e o resto achando exatamente um produto.
+function qtdNaFrase(cfg, t) {
+  const ws = limparPedido(semPont(t)).split(" ");
+  if (ws.length < 2) return null;
+  const n = /^\d{1,3}$/.test(ws[0]) ? Number(ws[0]) : ["um", "uma"].includes(ws[0]) ? NaN : porExtenso(ws[0]);
+  if (!(n >= 1 && n <= lim(cfg)["quantidade.max"])) return null;
+  const achados = acharProdutos(cfg, ws.slice(1).join(" "));
+  return achados.length === 1 ? { id: achados[0].id, qtd: n } : null;
+}
+// BUG-45: escolha genérica por frase ou parte da opção ("vou retirar" = Retirada, "construção" = Construção (básico),
+// "quero tintas" = Tintas): palavra parecida (plural, uma letra, mesma raiz de 5+ letras) com exatamente uma opção.
+// Frase com "não" nunca escolhe ("não quero entrega").
+const mesmaRaiz = (a, b) => { if (a.length < 5 || b.length < 5) return false; let i = 0; while (i < a.length && a[i] === b[i]) i++; return i >= 5 && i >= Math.min(a.length, b.length) - 2; };
+function opcaoPorFrase(opcoes, tp) {
+  if (!tp || tp.length > MAX_FRASE_CURTA || /\b(nao|n|nem)\b/.test(tp)) return -1;
+  const qs = palavras(tp);
+  if (!qs.length) return -1;
+  const hits = opcoes.map((o, i) => [i, palavras(o)]).filter(([, ws]) => ws.some(w => qs.some(q => parecida(q, w) || mesmaRaiz(q, w))));
+  return hits.length === 1 ? hits[0][0] : -1;
 }
 const escolherEntre = (cfg, lista, t) => ({
   tipo: "lista", botao: "Ver opções", texto: T(cfg, "produtoAmbiguo", { texto: t }),
@@ -353,7 +416,7 @@ export function precisaIA(s, e, cfg) {
   const etapa = !s || ["fim", "inicio"].includes(s.etapa) ? b.sequencia[0] : s.etapa;
   if (etapa !== "produto") return false;
   if (SAUDACAO.test(tp) && tp.split(" ").length <= 3) return false;
-  if (querApagar(tp) || pedeHumano(cfg, t, tp) || RE_MENU.test(tp) || RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || querStatus(tp) || RE_CANCELAR.test(tp) || RE_VOLTAR.test(tp)) return false;
+  if (querApagar(tp) || pedeHumano(cfg, t, tp) || RE_MENU.test(tp) || RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || querStatus(tp) || querCancelar(tp) || RE_VOLTAR.test(tp)) return false;
   return acharProdutos(cfg, t).length !== 1;
 }
 
@@ -442,7 +505,8 @@ function passoBase(s, e, cfg) {
       return out({ ...novaSessao(), etapa: "fim" }, [txt(T(cfg, "apagarDesistiu"))]);
     }
   }
-  if (esc === "atend" || pedeHumano(cfg, t, tp) || e.ia?.intencao === "atendente") return humano(s || novaSessao());
+  const livre = !!s && (["endereco", "referencia", "nome"].includes(s.etapa) || (etapaGen(cfg, s.etapa) && etapaGen(cfg, s.etapa).tipo !== "escolha"));
+  if (esc === "atend" || pedeHumano(cfg, t, tp, livre) || e.ia?.intencao === "atendente") return humano(s || novaSessao());
   if (RE_MENU.test(tp)) return comeco(); // BUG-42: "menu!" = "menu"
   // BUG-13: horário, ajuda e "cadê meu pedido" respondem e repetem a pergunta da etapa (a sessão não muda)
   if (s?.etapa !== "humano" && !esc && (RE_HORARIO.test(tp) || RE_AJUDA.test(tp) || querStatus(tp))) {
@@ -452,7 +516,14 @@ function passoBase(s, e, cfg) {
     return p ? { sessao: s, respostas: [info, p] } : { ...comeco([info]) };
   }
   // BUG-42/39: cancelar e voltar comparados sem pontuação nem emoji ("Cancelar!", "cancelar 😡", "voltar.")
-  const cancelar = esc === "cancelar" || RE_CANCELAR.test(tp);
+  // BUG-46: frases comuns ("preciso cancelar", "desisti", "não quero mais") também; no "mais algum item?", "não quero mais"
+  // continua sendo "só isso" (MAIS_NAO).
+  const cancelar = esc === "cancelar" || (querCancelar(tp) && !(s?.etapa === "mais" && maisNao(t, tp)));
+  // BUG-51: com atendente chamado/assumido, "cancelar" não tira o cliente do atendimento nem diz "cancelado" sem cancelar.
+  // `cancelarPedido` + `manterAtendimento`: o webhook aplica o cancelamento pós-pedido (pedido novo/saiu das últimas 24 h,
+  // equipe avisada) e a sessão continua "humano"; sem pedido, fica a resposta neutra daqui (a mensagem está na conversa,
+  // que a equipe vê no painel).
+  if (cancelar && s?.etapa === "humano") return { ...out(s, [txt(T(cfg, "cancelarComAtendente"))]), cancelarPedido: true, manterAtendimento: true };
   // BUG-40: "cancelar" sem pedido em montagem (depois de confirmar, sessão vencida ou menu vazio) é sobre o pedido já
   // gravado: `cancelarPedido` = o webhook procura o último pedido do contato (novo: cancela e avisa a equipe; saiu: não
   // cancela, avisa a equipe e diz ao cliente que ela vai falar com ele). Sem pedido que dê para cancelar, vale a resposta daqui.
@@ -481,6 +552,8 @@ function passoBase(s, e, cfg) {
       let id = esc.startsWith("prod:") ? esc.slice(5) : "";
       if (!id) {
         if (/^\d+$/.test(tp)) return out(s, [menuProdutos(cfg, false, T(cfg, "numeroNoProduto"))]); // BUG-12
+        const q = ativa(cfg, "qtd") ? qtdNaFrase(cfg, t) : null;
+        if (q) return avancar({ ...s, itens: juntarItens(s.itens, [q]), atual: null }, "qtd"); // BUG-48
         const achados = acharProdutos(cfg, t);
         if (achados.length > 1) return out(s, [escolherEntre(cfg, achados, String(e.texto || "").trim().slice(0, 40))]);
         id = achados[0]?.id;
@@ -503,7 +576,7 @@ function passoBase(s, e, cfg) {
     case "mais":
       if (esc.startsWith("prod:") && prod(cfg, esc.slice(5))) return out({ ...s, etapa: "qtd", atual: esc.slice(5) }, [perguntaQtd(cfg, prod(cfg, esc.slice(5)))]); // BUG-19
       if (esc === "mais:sim" || MAIS_SIM.has(t) || MAIS_SIM.has(tp)) return out({ ...s, etapa: "produto" }, [menu(false)]);
-      if (esc === "mais:nao" || MAIS_NAO.has(t) || MAIS_NAO.has(tp)) return avancar(s, "mais");
+      if (esc === "mais:nao" || maisNao(t, tp)) return avancar(s, "mais");
       return out(s, [perguntaMais(s, cfg)]);
     case "endereco": {
       // BUG-41: localização sem coordenadas não é endereço: pede o endereço escrito
@@ -590,7 +663,8 @@ function passoBase(s, e, cfg) {
     let valor;
     if (g.tipo === "escolha") {
       const m = esc.match(/^esc:([a-z0-9_]+):(\d+)$/);
-      const i = m && m[1] === g.id ? Number(m[2]) : /^\d+$/.test(tp) ? Number(tp) - 1 : g.opcoes.findIndex(o => norm(o) === t || semPont(norm(o)) === tp);
+      let i = m && m[1] === g.id ? Number(m[2]) : /^\d+$/.test(tp) ? Number(tp) - 1 : g.opcoes.findIndex(o => norm(o) === t || semPont(norm(o)) === tp);
+      if (i < 0 && !esc) i = opcaoPorFrase(g.opcoes, tp); // BUG-45
       valor = g.opcoes[i];
       if (valor == null) return out(s, [txt(erroGen(g) || T(cfg, "escolhaInvalida")), perguntaGen(cfg, g)]);
     } else {

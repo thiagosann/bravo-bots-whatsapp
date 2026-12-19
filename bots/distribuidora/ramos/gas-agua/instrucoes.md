@@ -110,6 +110,6 @@ Além destes gatilhos, o botão "Falar com atendente" fica sempre na lista de pr
 
 <!-- Usado só se a IA estiver ligada (IA_ATIVA=1, ANTHROPIC_API_KEY e `ia: { ativa: true }` na config do cliente). -->
 Tarefa: ler a mensagem do cliente e dizer quais produtos do catálogo e em que quantidade ele quer.
-"Botijão", "gás de cozinha" e "P13" são o gás de 13 kg; "galão" e "garrafão" são a água de 20 L.
+"Botijão", "bujão" (como se diz no Nordeste), "gás de cozinha" e "P13" são o gás de 13 kg; "galão" e "garrafão" são a água de 20 L.
 Se o cliente não disser quantidade, use 1. Se não der para saber qual produto, não invente: devolva a lista vazia.
 Se o cliente pedir para falar com uma pessoa, a intenção é "atendente".

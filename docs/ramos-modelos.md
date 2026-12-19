@@ -196,7 +196,7 @@ correção derruba os 5 testes. A orientação continua: nenhum modelo pede dado
 | Loja | Categorias ficam no MD (uma cópia do bot por tipo de loja) | `opcoes` vindas da config do cliente (`opcoes: config.categorias`) | 1 d |
 | Loja | Sem foto (lista de material, foto da peça) | Aceitar mídia numa etapa (guardar o id da Meta, com retenção e LGPD) | 2 a 3 d |
 | Todos | Repasse por frase só quando a mensagem é só a frase ("tenho alergia a camarão" não dispara); comando com pontuação/emoji ainda falha em alguns casos (BUG-39/42/43 do QA) | Busca da frase dentro da mensagem para gatilhos de risco (saúde, reclamação) | 0,5 a 1 d |
-| Todos | Opções de escolha digitadas precisam do texto inteiro ou do número | Aceitar o começo da opção | 0,5 d |
+| Todos | ~~Opções de escolha digitadas precisam do texto inteiro ou do número~~ **Resolvido na 0.9.0 (BUG-45):** vale frase curta com uma palavra parecida (plural, uma letra, mesma raiz de 5+ letras) com **uma só** opção ("vou retirar" = Retirada, "construção" = Construção (básico), "quero tintas" = Tintas); frase com "não" nunca escolhe | — | feito |
 
 ## 6. Por que não há modelo de clínica/saúde nem de advocacia
 

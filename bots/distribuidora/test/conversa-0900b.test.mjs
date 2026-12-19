@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { store, novoCliente, post, conversa, irAte, pedidosDe, texto, opcoes, enviados, DISTRIB, T, BT, L, LOC } from "./ajuda.mjs";
+import { idConversa } from "../lib/store.js";
 import { etapa, sessao, comRelogio, mais, HORA } from "./ajuda-extra.mjs";
 
 const tudo = (r) => r.cliente.map(texto).join("\n");
@@ -93,13 +94,45 @@ test("pós-pedido: com o atendente chamado o robô fica em silêncio com 'voltar
   assert.equal(await status(p.n), "novo"); assert.equal(await etapa(de), "humano");
 });
 
-test("com o atendente chamado ou assumido, 'cancelar' não tira o cliente do atendimento nem diz 'Pedido cancelado' com o pedido ainda novo", { todo: "BUG-51: 'cancelar' em atendimento humano devolve o cliente ao robô, responde 'Pedido cancelado' e o pedido segue novo, sem aviso à equipe (o 'cancelar' é testado antes do 'humano' no fluxo)" }, async () => {
+// BUG-51 (decisão da 0.9.0): com o atendente chamado ou assumido, "cancelar" aplica o cancelamento pós-pedido (pedido novo das
+// últimas 24 h: cancela de verdade e avisa a equipe) e o cliente CONTINUA com a equipe; nunca "Pedido cancelado." sem cancelar.
+test("com o atendente chamado, 'cancelar' cancela de verdade o pedido novo, avisa a equipe e o cliente continua com a equipe", /* BUG-51: corrigido na 0.9.0 */ async () => {
   const de = novoCliente(), p = await fazerPedido(de);
   await post(de, T("atendente"));
   const r = await post(de, T("cancelar"));
   assert.equal(await etapa(de), "humano", "continua com a equipe");
-  assert.ok(r.cliente.length === 0 || !/Pedido cancelado\./.test(tudo(r)), "não diz que cancelou");
-  assert.equal(await status(p.n), "novo");
+  assert.equal(await status(p.n), "cancelado", "cancelou de verdade");
+  assert.match(tudo(r), new RegExp(`Pedido \\*#${p.n}\\* cancelado`));
+  assert.ok(r.distrib.some(x => new RegExp(`Cliente cancelou o pedido #${p.n}`).test(texto(x))), "equipe avisada");
+  assert.ok(!/Pedido cancelado\. Quando quiser/.test(tudo(r)), "nada do texto genérico");
+});
+
+test("BUG-51: com a conversa assumida pela equipe, 'preciso cancelar' cancela o pedido novo e a conversa segue assumida (24 h)", async () => {
+  const de = novoCliente(), p = await fazerPedido(de);
+  await post(de, T("atendente"));
+  await store.setSessao(de, { ...(await sessao(de)), assumidoPor: "Bia", assumidoEm: Date.now() });
+  const r = await post(de, T("preciso cancelar"));
+  const s = await sessao(de);
+  assert.equal(s.etapa, "humano"); assert.equal(s.assumidoPor, "Bia");
+  assert.equal(await status(p.n), "cancelado"); assert.equal(r.distrib.length, 1);
+});
+
+test("BUG-51: com o atendente chamado e sem pedido para cancelar, resposta neutra, a mensagem fica na conversa e nada de 'cancelado'", async () => {
+  const de = novoCliente(); await post(de, T("oi"));
+  await post(de, T("atendente"));
+  const r = await post(de, T("cancelar"));
+  assert.equal(await etapa(de), "humano");
+  assert.equal(r.distrib.length, 0, "sem aviso extra: a equipe já foi chamada e vê a conversa");
+  assert.match(tudo(r), /A pessoa que está atendendo você vai ver/);
+  assert.doesNotMatch(tudo(r), /cancelad/i);
+  const conv = await store.lerConversa(idConversa(de), { marcarLida: false });
+  assert.ok(conv.msgs.some(m => m.d === "c" && m.t === "cancelar"), "a mensagem está na conversa que a equipe vê");
+  // pedido que já saiu, com atendente: não cancela, marca no painel e continua com a equipe
+  const de2 = novoCliente(), p2 = await fazerPedido(de2);
+  await store.salvarPedido({ ...p2, status: "saiu" });
+  await post(de2, T("atendente"));
+  await post(de2, T("cancela aí"));
+  assert.equal(await status(p2.n), "saiu"); assert.ok((await store.getPedido(p2.n)).pediuCancelar); assert.equal(await etapa(de2), "humano");
 });
 
 test("pós-pedido: pedido agendado (feito com a loja fechada) também é cancelado e a equipe é avisada", async () => {
@@ -110,7 +143,7 @@ test("pós-pedido: pedido agendado (feito com a loja fechada) também é cancela
   assert.equal(await status(p.n), "cancelado"); assert.equal(r.distrib.length, 1);
 });
 
-test("pós-pedido: frases naturais de cancelar ('preciso cancelar', 'cancela aí', 'desisti do pedido', 'não quero mais') cancelam o pedido novo", { todo: "BUG-46: só 'cancelar' (com 'quero/pode/por favor' e 'o/meu pedido') é reconhecido; as outras frases abrem o menu e o pedido segue ativo" }, async () => {
+test("pós-pedido: frases naturais de cancelar ('preciso cancelar', 'cancela aí', 'desisti do pedido', 'não quero mais') cancelam o pedido novo", /* BUG-46: corrigido na 0.9.0 */ async () => {
   for (const frase of ["preciso cancelar", "cancela aí", "desisti do pedido", "não quero mais", "quero cancelar o gás"]) {
     const de = novoCliente(), p = await fazerPedido(de);
     await post(de, T(frase));
@@ -118,7 +151,7 @@ test("pós-pedido: frases naturais de cancelar ('preciso cancelar', 'cancela aí
   }
 });
 
-test("frases naturais de cancelar no meio do pedido não viram nome, endereço nem referência", { todo: "BUG-46: 'preciso cancelar' e 'cancela aí' na etapa do nome são gravados como nome e o pedido vai ao resumo" }, async () => {
+test("frases naturais de cancelar no meio do pedido não viram nome, endereço nem referência", /* BUG-46: corrigido na 0.9.0 */ async () => {
   for (const [etapaAlvo, frase] of [["nome", "preciso cancelar"], ["nome", "cancela aí"], ["referencia", "desisti"], ["endereco", "não quero mais"]]) {
     const de = novoCliente(); await irAte(de, etapaAlvo);
     await post(de, T(frase));
@@ -147,20 +180,21 @@ test("pedido inteiro com ruído e gírias ('oxe', 'visse', 'BOTIJÃO!!!', emoji,
   assert.equal(p.total, 220); assert.equal(p.pagamento, "pix"); assert.match(p.endereco, /Rua São José, 45/);
 });
 
-test("'dois galão' e '2 galão' (sem plural): acha a água, pergunta a quantidade e o pedido fecha com o total certo", async () => {
+test("'dois galão' e '2 galão' (sem plural): acha a água e o pedido fecha com o total certo; 'um galão' pergunta a quantidade", async () => {
   for (const frase of ["dois galão", "2 galão", "quero um galão de água"]) {
     const de = novoCliente();
     await post(de, T("oi"));
     await post(de, T(frase));
-    assert.equal(await etapa(de), "qtd", frase);
-    await post(de, BT("q:2"));
+    if (frase.includes("um galão")) { assert.equal(await etapa(de), "qtd", frase); await post(de, BT("q:2")); }
+    else assert.equal(await etapa(de), "mais", frase); // 0.9.0 (BUG-48): a quantidade dita já vale
+    assert.equal((await sessao(de)).itens[0].qtd, 2, frase);
     const r = await post(de, BT("mais:nao"));
     assert.equal(await etapa(de), "endereco", frase);
     assert.ok(!r.distrib.length);
   }
 });
 
-test("a quantidade dita na frase ('dois galão', '3 botijões') é aproveitada e o bot não pergunta de novo", { todo: "BUG-48: 'dois galão' e '3 botijões' acham o produto e vão à quantidade, mas a quantidade dita é perdida e o bot pergunta 'Quantos?'" }, async () => {
+test("a quantidade dita na frase ('dois galão', '3 botijões') é aproveitada e o bot não pergunta de novo", /* BUG-48: corrigido na 0.9.0 */ async () => {
   for (const [frase, qtd] of [["dois galão", 2], ["3 botijões", 3], ["quero 4 botijões", 4]]) {
     const de = novoCliente(); await post(de, T("oi")); await post(de, T(frase));
     const s = await sessao(de);
@@ -169,14 +203,14 @@ test("a quantidade dita na frase ('dois galão', '3 botijões') é aproveitada e
   }
 });
 
-test("'bujão' (como o Nordeste chama o botijão) acha o gás de cozinha", { todo: "BUG-49: 'um bujão' e 'bujao' respondem 'Não encontrei' (nenhum apelido 'bujão' na config da distribuidora-teste; correção é só de config, sem código)" }, async () => {
+test("'bujão' (como o Nordeste chama o botijão) acha o gás de cozinha", /* BUG-49: corrigido na 0.9.0 */ async () => {
   for (const frase of ["um bujão", "bujao", "UM BUJÃO!!"]) {
     const de = novoCliente(); await post(de, T("oi")); const r = await post(de, T(frase));
     assert.doesNotMatch(tudo(r), /Não encontrei/, frase);
   }
 });
 
-test("'gás 13' e 'gas 45' (só o número do botijão) acham o P13 e o P45", { todo: "BUG-50: 'gas 13' e 'P 13' respondem 'Temos mais de uma opção' (o nome é 'Gás P13'; o número sem o P não casa; 'p13' e 'botijão de 13' funcionam)" }, async () => {
+test("'gás 13' e 'gas 45' (só o número do botijão) acham o P13 e o P45", /* BUG-50: corrigido na 0.9.0 */ async () => {
   for (const [frase, id] of [["gas 13", "gas13"], ["gás 45", "gas45"], ["P 13", "gas13"], ["botijão de 13", "gas13"]]) {
     const de = novoCliente(); await post(de, T("oi")); await post(de, T(frase));
     assert.equal(await etapa(de), "qtd", frase);
@@ -195,7 +229,7 @@ test("'mais algum item?' em texto: 'nao', 'NÃO!', 'só isso', 'nada', 'finaliza
   }
 });
 
-test("'mais algum item?' com frase natural ('é só isso mesmo', 'mais nada', 'pode fechar', 'por enquanto não') segue para o endereço", { todo: "BUG-52: só as respostas exatas ('só isso', 'nada', 'finalizar'...) valem; 'é só isso mesmo', 'mais nada' e 'pode fechar' repetem a pergunta 'Quer mais algum item?'" }, async () => {
+test("'mais algum item?' com frase natural ('é só isso mesmo', 'mais nada', 'pode fechar', 'por enquanto não') segue para o endereço", /* BUG-52: corrigido na 0.9.0 */ async () => {
   for (const nao of ["é só isso mesmo", "mais nada", "nada mais", "pode fechar", "por enquanto não"]) {
     const de = novoCliente(); await conversa(de, [T("oi"), L("prod:gas13"), BT("q:1")]);
     await post(de, T(nao)); assert.equal(await etapa(de), "endereco", nao);

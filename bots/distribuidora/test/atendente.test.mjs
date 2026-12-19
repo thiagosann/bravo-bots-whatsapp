@@ -185,11 +185,11 @@ test("isolamento: a fila e as ações do cliente A não enxergam nem mexem no cl
   assert.equal((await stB.getPedido(pB.n)).status, "saiu");
 });
 
-test("custo no Redis: atualização automática = 1 comando (MGET das versões); fila = 7; versão muda com pedido e com status", async () => {
+test("custo no Redis: atualização automática = 1 comando (MGET das versões); fila = 9 (hoje + 2 dias anteriores); versão muda com pedido e com status", async () => {
   const conta = async (fn) => { const c = []; diag.aoComando = (x) => c.push(x); try { await fn(); } finally { diag.aoComando = null; } return c; };
   await get("/estado");
   assert.deepEqual(await conta(() => get("/estado")), ["MGET"], "senha certa em cache + 1 MGET");
-  assert.equal((await conta(() => get("/fila"))).length, 7);
+  assert.equal((await conta(() => get("/fila"))).length, 9);
   const v1 = (await (await get("/estado")).json()).v;
   const p = await pedidoDe(novoCliente());
   const v2 = (await (await get("/estado")).json()).v;

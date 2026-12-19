@@ -4,16 +4,22 @@
 export const VERSAO_PADRAO = "v25.0";
 const versao = () => (/^v\d+\.\d+$/.test(process.env.WHATSAPP_API_VERSION || "") ? process.env.WHATSAPP_API_VERSION : VERSAO_PADRAO);
 const cut = (s, n) => String(s || "").slice(0, n);
-export const MAX_LINHAS_LISTA = 10; // limite oficial: 10 linhas no total, somando as seções
+export const MAX_LINHAS_LISTA = 10;
+// N-39: prazo de cada envio à Meta (objeto para o teste encurtar). 8 s cabe na trava do contato (20 s) com folga.
+export const ENVIO_META = { timeoutMs: 8000 }; // limite oficial: 10 linhas no total, somando as seções
 
 // Devolve o id da mensagem (wamid) aceita pela Meta. Erro: lança Error com `.code` (código da Meta).
 export async function enviar(ctx, to, msg) {
   const token = ctx.token(), phoneId = ctx.phoneId();
   if (!token || !phoneId) { const e = new Error("faltam token ou phone_number_id do cliente"); e.code = "config"; throw e; }
   const body = { messaging_product: "whatsapp", recipient_type: "individual", to, ...paraApi(msg) };
-  const r = await fetch(`https://graph.facebook.com/${versao()}/${phoneId}/messages`, {
-    method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  let r;
+  try {
+    r = await fetch(`https://graph.facebook.com/${versao()}/${phoneId}/messages`, {
+      method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout(ENVIO_META.timeoutMs), // N-39: a Meta lenta não segura a execução (nem a trava do contato)
+    });
+  } catch (err) { const e = new Error("whatsapp: sem resposta"); e.code = err?.name === "TimeoutError" ? "meta_timeout" : "meta_rede"; throw e; }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(`whatsapp ${r.status}`); e.code = j?.error?.code ?? r.status; throw e; }
   return j?.messages?.[0]?.id || "";

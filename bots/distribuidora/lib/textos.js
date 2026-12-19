@@ -16,6 +16,11 @@ export const TEXTOS_PADRAO = {
   pedidoCancelado: "❌ Pedido *#{n}* cancelado. Quando quiser, é só mandar *oi*. 👍",
   cancelarSaiu: "Seu pedido *#{n}* já saiu para entrega, então não consigo cancelar por aqui. Passei o seu pedido de cancelamento para a nossa equipe, que fala com você por aqui assim que possível. 🙋",
   nadaCancelar: "Não encontrei um pedido em andamento para cancelar. Para fazer um pedido, mande *oi*.",
+  // BUG-51: "cancelar" com atendente chamado/assumido e nenhum pedido recente para cancelar: a mensagem fica na conversa
+  // (a equipe vê no painel) e o robô não promete nada.
+  cancelarComAtendente: "Recebi sua mensagem. A pessoa que está atendendo você vai ver por aqui e responder assim que possível. 🙋",
+  // N-34: "cancelar" de novo com o pedido já na rua: a equipe já foi avisada há pouco (sem novo aviso).
+  cancelarSaiuDeNovo: "Já passei o seu pedido de cancelamento do *#{n}* para a nossa equipe. Ela fala com você por aqui assim que possível. 🙋",
   // horário: {quando} = hoje/amanhã/dia da semana, {hora} = HH:MM, {sufixo} = " (amanhã)" etc. quando não é hoje
   fechadoAgendado: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Você pode pedir agora: o pedido será entregue a partir das {hora}{sufixo}.",
   fechadoSemPedido: "⏰ Estamos fechados agora. Abrimos {quando} às {hora}. Mande uma mensagem a partir desse horário. 🙂",
@@ -163,7 +168,7 @@ export const MARCADORES = {
   avisoPrivacidade: ["dias", "contato", "link"], apagarFeito: ["n"], apagarPendente: ["pedidos"],
   statusSaiu: ["n"], statusEntregue: ["n"], produtoNaoAchado: ["texto"], longoDemais: ["oque", "max"], statusPedido: ["n", "status"],
   limitePedidos: ["n"], perguntaQtd: ["produto", "preco"], perguntaMais: ["itens"], perguntaPagamento: ["total", "entrega"],
-  perguntaNomePerfil: ["nome"], produtoAmbiguo: ["texto"], qtdInvalida: ["max"], qtdInteira: ["max"], pedidoCancelado: ["n"], cancelarSaiu: ["n"], trocoExato: ["valor"], trocoMenor: ["total"],
+  perguntaNomePerfil: ["nome"], produtoAmbiguo: ["texto"], qtdInvalida: ["max"], qtdInteira: ["max"], pedidoCancelado: ["n"], cancelarSaiu: ["n"], cancelarSaiuDeNovo: ["n"], trocoExato: ["valor"], trocoMenor: ["total"],
   trocoNaoServe: ["total", "troco"], respostaCurta: ["min"], confirmacao: ["n", "previsao"], confirmacaoAgendado: ["n", "agendado"], equipeTitulo: ["n"],
 };
 export const marcadoresDe = (chave) => ["loja", ...(Object.hasOwn(MARCADORES, chave) ? MARCADORES[chave] : [])];

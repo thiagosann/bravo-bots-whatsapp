@@ -128,7 +128,7 @@ export default {
   // e link da política de privacidade do cliente (até 300). Vazio = não mostra. Preencha antes de ativar (N-7).
   privacidade: { contato: "", link: "" },
   // N-3 (opcional): limites por contato. Acima disso o bot ignora (avisa 1 vez). Padrão abaixo.
-  // limites: { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5 },
+  // limites: { msgsPorMinuto: 30, msgsPorDia: 300, pedidosPorDia: 5, avisosEquipeDia: 200 }, // avisosEquipeDia: teto diário de avisos à equipe (N-35; valor é decisão do Thiago)
 
   // Textos que este cliente quer diferentes dos do bot (mesmas chaves do MD do bot; lista em lib/textos.js). Ex.:
   // textos: { saudacao: "Oi! Aqui é a {loja}, entrega rápida." },
